@@ -9,8 +9,46 @@
     "start": "npm run build && electron .",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "pack": "npm run build && electron-builder --dir",
+    "dist:win": "npm run build && electron-builder --win",
     "android:sync": "npm run build && npx cap sync android",
     "android:apk": "npm run android:sync && cmd /c \"cd android && gradlew.bat assembleDebug\""
+  },
+  "build": {
+    "appId": "com.sonora.navidrome",
+    "productName": "Sonora",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Sonora-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Sonora-Portable-${version}.${ext}"
+    }
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
