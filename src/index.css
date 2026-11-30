@@ -1,0 +1,470 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+@property --bg-base {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #07090e;
+}
+
+@property --bg-sidebar {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #0b0e14;
+}
+
+@property --bg-surface {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #111520;
+}
+
+@property --bg-surface-hover {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #171d2c;
+}
+
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #6366f1;
+}
+
+@property --accent-dark {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #4f46e5;
+}
+
+@property --accent-bright {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #818cf8;
+}
+
+@property --accent-cyan {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #22d3ee;
+}
+
+@property --accent-glow {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(99, 102, 241, 0.5);
+}
+
+@property --accent-soft {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(99, 102, 241, 0.22);
+}
+
+@property --accent-pill {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(99, 102, 241, 0.16);
+}
+
+@property --accent-border {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(129, 140, 248, 0.5);
+}
+
+.sonora-theme-root {
+  transition:
+    --bg-base 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+    --bg-sidebar 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+    --bg-surface 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+    --bg-surface-hover 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+    --accent 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --accent-dark 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --accent-bright 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --accent-cyan 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --accent-glow 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+    --accent-soft 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+    --accent-pill 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    --accent-border 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ambientBackdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ambient-backdrop-fade {
+  animation: ambientBackdropFadeIn 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-base: #07090e;
+  --bg-sidebar: #0b0e14;
+  --bg-surface: #111520;
+  --bg-surface-hover: #171d2c;
+  --bg-elevated: #1b2233;
+  --border-subtle: rgba(255, 255, 255, 0.065);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent: #6366f1;
+  --accent-dark: #4f46e5;
+  --accent-bright: #818cf8;
+  --accent-cyan: #22d3ee;
+  --accent-glow: rgba(99, 102, 241, 0.5);
+  --accent-soft: rgba(99, 102, 241, 0.22);
+  --accent-pill: rgba(99, 102, 241, 0.16);
+  --accent-border: rgba(129, 140, 248, 0.5);
+  --danger: #f43f5e;
+  --success: #10b981;
+}
+
+select,
+option {
+  background-color: #111520;
+  color: #f1f5f9;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.selectable {
+  user-select: text;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.38);
+}
+
+/* Range slider styling */
+input[type='range'].sonora-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].sonora-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+input[type='range'].sonora-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #f8fafc;
+  margin-top: -4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: transform 0.12s ease;
+}
+
+input[type='range'].sonora-range:hover::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+
+@keyframes pulse-bar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  animation: pulse-bar 0.9s ease-in-out infinite;
+}
+
+.eq-bar:nth-child(2) {
+  animation-delay: 0.2s;
+  animation-duration: 0.75s;
+}
+
+.eq-bar:nth-child(3) {
+  animation-delay: 0.4s;
+  animation-duration: 1.05s;
+}
+
+.w-full {
+  width: 100%;
+}
+
+.h-full {
+  height: 100%;
+}
+
+.hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes spin-anim {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin-anim 0.9s linear infinite;
+}
+
+.track-row {
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.track-row:hover {
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+@keyframes routeEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.route-enter {
+  animation: routeEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes drawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.drawer-enter {
+  animation: drawerSlideIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes backdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.backdrop-enter {
+  animation: backdropFade 0.18s ease-out;
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-enter {
+  animation: modalPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fullscreenEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.fullscreen-enter {
+  animation: fullscreenEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast-enter {
+  animation: toastSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.album-card {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.22s ease;
+}
+
+.album-card:hover {
+  transform: translateY(-4px);
+  background: var(--bg-surface-hover) !important;
+  border-color: var(--border-strong) !important;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.36);
+}
+
+.album-card .album-cover-wrap img {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.album-card:hover .album-cover-wrap img {
+  transform: scale(1.04);
+}
+
+.album-card .album-play-btn {
+  opacity: 0;
+  transform: translateY(6px) scale(0.92);
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.album-card:hover .album-play-btn,
+.discography-card:hover .album-play-btn {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.discography-card {
+  border-radius: 10px;
+  padding: 10px;
+  background: transparent;
+  transition: background 0.18s ease;
+}
+
+.discography-card:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.discography-card .album-play-btn {
+  opacity: 0;
+  transform: translateY(6px) scale(0.92);
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hover-card {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.hover-card:hover {
+  transform: translateY(-3px);
+  background: var(--bg-surface-hover) !important;
+  border-color: var(--border-strong) !important;
+}
+
+.nav-btn,
+.sonora-btn {
+  transition: background 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s ease;
+}
+
+.nav-btn:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.sonora-btn:hover:not(:disabled) {
+  transform: scale(1.05);
+}
+
+.nav-btn:active,
+.sonora-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
