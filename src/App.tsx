@@ -258,23 +258,43 @@ const AppShell: React.FC<AppShellProps> = ({
     });
   }, []);
 
-  const goBack = useCallback(() => {
+  const goBack = useCallback((): boolean => {
     if (equalizerOpen) {
       setEqualizerOpen(false);
-      return;
+      return true;
     }
     if (playlistModalSong) {
       setPlaylistModalSong(null);
-      return;
+      return true;
+    }
+    if (activeDrawer) {
+      setActiveDrawer(null);
+      return true;
     }
     if (fullscreenLyrics) {
       setFullscreenLyrics(false);
-      return;
+      return true;
     }
-    setNavHistory((prevHist) =>
-      prevHist.index > 0 ? { ...prevHist, index: prevHist.index - 1 } : prevHist
-    );
-  }, [equalizerOpen, playlistModalSong, fullscreenLyrics]);
+    if (canGoBack) {
+      setNavHistory((prevHist) =>
+        prevHist.index > 0 ? { ...prevHist, index: prevHist.index - 1 } : prevHist
+      );
+      return true;
+    }
+    if (route.name !== 'home') {
+      navigate({ name: 'home' });
+      return true;
+    }
+    return false;
+  }, [equalizerOpen, playlistModalSong, activeDrawer, fullscreenLyrics, canGoBack, route.name, navigate]);
+
+  useEffect(() => {
+    const win = window as Window & { __sonoraHandleBack?: () => boolean };
+    win.__sonoraHandleBack = () => goBack();
+    return () => {
+      delete win.__sonoraHandleBack;
+    };
+  }, [goBack]);
 
   const goForward = useCallback(() => {
     setNavHistory((prevHist) =>
