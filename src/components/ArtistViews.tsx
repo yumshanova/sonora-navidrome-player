@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, Mic2, Play, Radio, Search, Shuffle } from 'lucide-react';
-import { lastfmGetArtistInfo, type LastfmArtistStats } from '../api/lastfm';
+import { lastfmGetArtistInfo, lastfmGetSimilarArtists, type LastfmArtistStats } from '../api/lastfm';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
 import { ruPlural, useI18n } from '../i18n';
@@ -209,6 +209,7 @@ interface ArtistDetailViewProps {
   client: SubsonicClient;
   lastfmApiKey?: string;
   onBack: () => void;
+  onSelectArtist: (artistId: string) => void;
   onSelectAlbum: (albumId: string) => void;
   onAddToPlaylist: (song: SubsonicSong | SubsonicSong[]) => void;
 }
@@ -218,6 +219,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
   client,
   lastfmApiKey,
   onBack,
+  onSelectArtist,
   onSelectAlbum,
   onAddToPlaylist,
 }) => {
@@ -231,6 +233,9 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
   const [showAllDiscography, setShowAllDiscography] = useState(false);
   const [info, setInfo] = useState<SubsonicArtistInfo | null>(null);
   const [lastfmStats, setLastfmStats] = useState<LastfmArtistStats | null>(null);
+  const [similarArtists, setSimilarArtists] = useState<SubsonicArtistID3[]>([]);
+  const [similarLoading, setSimilarLoading] = useState(false);
+  const [showAllSimilar, setShowAllSimilar] = useState(false);
   const [loading, setLoading] = useState(true);
   const [popularLoading, setPopularLoading] = useState(false);
 
@@ -238,22 +243,32 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
     let cancelled = false;
     setLoading(true);
     setPopularLoading(true);
+    setSimilarLoading(true);
     setShowAllPopular(false);
     setDiscographyTab('popular');
     setShowAllDiscography(false);
+    setShowAllSimilar(false);
     setArtist(null);
     setAlbums([]);
     setPopularSongs([]);
     setInfo(null);
     setLastfmStats(null);
+    setSimilarArtists([]);
 
     // Fetch slow external metadata (Last.fm/Spotify bio & art) without blocking page render
-    client
-      .getArtistInfo(artistId)
+    const infoPromise = client
+      .getArtistInfo(artistId, 12)
       .then((artistInfo) => {
-        if (!cancelled) setInfo(artistInfo);
+        if (!cancelled) {
+          setInfo(artistInfo);
+          if (artistInfo?.similarArtist?.length) {
+            const initial = artistInfo.similarArtist.filter((a) => a.id && a.id !== artistId);
+            if (initial.length > 0) setSimilarArtists(initial);
+          }
+        }
+        return artistInfo;
       })
-      .catch(() => {});
+      .catch(() => null);
 
     client
       .getArtist(artistId)
@@ -313,18 +328,139 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           setPopularSongs(combined);
           setPopularLoading(false);
         }
+
+        try {
+          const artistInfo = await infoPromise;
+          if (cancelled) return;
+
+          const seenArtistIds = new Set<string>([artistId]);
+          const seenArtistNames = new Set<string>([targetName]);
+          const resolved: SubsonicArtistID3[] = [];
+
+          const pushArtist = (candidate: SubsonicArtistID3 | null | undefined) => {
+            if (!candidate?.id || !candidate.name?.trim()) return;
+            const normName = candidate.name.trim().toLowerCase();
+            if (seenArtistIds.has(candidate.id) || seenArtistNames.has(normName)) return;
+            seenArtistIds.add(candidate.id);
+            seenArtistNames.add(normName);
+            resolved.push(candidate);
+          };
+
+          for (const sim of artistInfo?.similarArtist ?? []) {
+            pushArtist(sim);
+          }
+
+          const findLibraryArtistByName = async (name: string): Promise<SubsonicArtistID3 | null> => {
+            const clean = name.trim();
+            if (!clean) return null;
+            try {
+              const found = await client.search(clean, { artistCount: 4, albumCount: 0, songCount: 0 });
+              const norm = clean.toLowerCase();
+              return (
+                found.artist.find((a) => a.name.trim().toLowerCase() === norm && a.id !== artistId) ??
+                null
+              );
+            } catch {
+              return null;
+            }
+          };
+
+          // Supplement from Last.fm similar artists matched against local library
+          if (resolved.length < 10 && lastfmApiKey?.trim()) {
+            const lfmNames = await lastfmGetSimilarArtists(lastfmApiKey, res.artist.name, 14);
+            if (cancelled) return;
+            const toLookup = lfmNames
+              .filter((name) => !seenArtistNames.has(name.trim().toLowerCase()))
+              .slice(0, 12);
+            const matched = await Promise.all(toLookup.map(findLibraryArtistByName));
+            if (cancelled) return;
+            for (const m of matched) {
+              if (resolved.length >= 12) break;
+              pushArtist(m);
+            }
+          }
+
+          // Local library fallback (Subsonic getSimilarSongs + same-genre artists)
+          if (resolved.length < 6) {
+            const genreCounts = new Map<string, number>();
+            for (const item of [...res.albums, ...combined]) {
+              const g = item.genre?.trim();
+              if (g) genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+            }
+            const topGenre = [...genreCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+
+            const [simSongs, genreSongs] = await Promise.all([
+              combined[0]?.id
+                ? client.getSimilarSongs(combined[0].id, 24).catch(() => [] as SubsonicSong[])
+                : Promise.resolve([] as SubsonicSong[]),
+              topGenre
+                ? client.getSongsByGenre(topGenre, 45).catch(() => [] as SubsonicSong[])
+                : Promise.resolve([] as SubsonicSong[]),
+            ]);
+            if (cancelled) return;
+
+            const candidateCounts = new Map<string, { name: string; count: number }>();
+            for (const song of [...simSongs, ...genreSongs]) {
+              if (song.artistId === artistId) continue;
+              const rawName = song.artist?.trim();
+              if (!rawName) continue;
+              const primaryName =
+                rawName
+                  .split(/\s*(?:,|;|&|feat\.?|ft\.?)\s*/i)
+                  .map((part) => part.trim())
+                  .find(Boolean) ?? rawName;
+              const norm = primaryName.toLowerCase();
+              if (!norm || seenArtistNames.has(norm)) continue;
+              const existing = candidateCounts.get(norm);
+              if (existing) {
+                existing.count += 1;
+              } else {
+                candidateCounts.set(norm, { name: primaryName, count: 1 });
+              }
+            }
+
+            const topCandidateNames = [...candidateCounts.values()]
+              .sort((a, b) => b.count - a.count)
+              .slice(0, Math.max(0, 12 - resolved.length))
+              .map((entry) => entry.name);
+
+            const matchedLocal = await Promise.all(topCandidateNames.map(findLibraryArtistByName));
+            if (cancelled) return;
+            for (const m of matchedLocal) {
+              if (resolved.length >= 12) break;
+              pushArtist(m);
+            }
+          }
+
+          // Enrich any entry missing coverArt/artistImageUrl from search3 so cards get portraits
+          const enriched = await Promise.all(
+            resolved.slice(0, 12).map(async (item) => {
+              if (item.coverArt || item.artistImageUrl) return item;
+              const found = await findLibraryArtistByName(item.name);
+              return found ? { ...item, ...found } : item;
+            })
+          );
+          if (!cancelled) {
+            setSimilarArtists(enriched);
+          }
+        } finally {
+          if (!cancelled) {
+            setSimilarLoading(false);
+          }
+        }
       })
       .catch(() => {
         if (!cancelled) {
           setLoading(false);
           setPopularLoading(false);
+          setSimilarLoading(false);
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [client, artistId]);
+  }, [client, artistId, lastfmApiKey]);
 
   useEffect(() => {
     if (!lastfmApiKey?.trim() || !artist?.name) {
@@ -343,6 +479,25 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
   const handleQuickPlayAlbum = async (albumId: string) => {
     const res = await client.getAlbum(albumId);
     if (res.songs.length > 0) playQueue(res.songs, 0);
+  };
+
+  const handleQuickPlayArtist = async (targetArtist: SubsonicArtistID3) => {
+    try {
+      const top = await client.getTopSongs(targetArtist.name, 15);
+      if (top.length > 0) {
+        playQueue(top, 0);
+        return;
+      }
+      const { albums: targetAlbums } = await client.getArtist(targetArtist.id);
+      if (targetAlbums.length > 0) {
+        const firstAlbum = await client.getAlbum(targetAlbums[0].id);
+        if (firstAlbum.songs.length > 0) {
+          playQueue(firstAlbum.songs, 0);
+        }
+      }
+    } catch {
+      // Ignore quick-play failure
+    }
   };
 
   const discographyItems = useMemo(() => {
@@ -822,6 +977,185 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           </div>
         )}
       </section>
+
+      {(similarArtists.length > 0 || similarLoading) && (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em' }}>
+              {lang === 'ru' ? 'Похожие исполнители' : 'Similar Artists'}
+            </h2>
+            {similarArtists.length > 6 && (
+              <button
+                type="button"
+                onClick={() => setShowAllSimilar((v) => !v)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  padding: '4px 2px',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                {showAllSimilar
+                  ? lang === 'ru'
+                    ? 'Скрыть'
+                    : 'Show less'
+                  : lang === 'ru'
+                  ? 'Показать все'
+                  : 'Show all'}
+              </button>
+            )}
+          </div>
+
+          {similarArtists.length === 0 && similarLoading ? (
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '6px 0' }}>
+              {lang === 'ru' ? 'Поиск похожих исполнителей...' : 'Loading similar artists...'}
+            </div>
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
+                gap: 10,
+                margin: '0 -10px',
+              }}
+            >
+              {(showAllSimilar ? similarArtists : similarArtists.slice(0, 6)).map((sim) => {
+                const simCover = sim.coverArt
+                  ? client.getCoverArtUrl(sim.coverArt, 320)
+                  : sim.artistImageUrl;
+                const subtitle =
+                  typeof sim.albumCount === 'number' && sim.albumCount > 0
+                    ? `${sim.albumCount} ${
+                        lang === 'ru'
+                          ? ruPlural(sim.albumCount, 'альбом', 'альбома', 'альбомов')
+                          : sim.albumCount === 1
+                          ? 'album'
+                          : 'albums'
+                      }`
+                    : lang === 'ru'
+                    ? 'Исполнитель'
+                    : 'Artist';
+
+                return (
+                  <div
+                    key={sim.id}
+                    className="discography-card"
+                    onClick={() => onSelectArtist(sim.id)}
+                    style={{
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      minWidth: 0,
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: 'relative',
+                        width: '100%',
+                        aspectRatio: '1 / 1',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          borderRadius: '50%',
+                          overflow: 'hidden',
+                          boxShadow: '0 8px 24px rgba(0, 0, 0, 0.38)',
+                        }}
+                      >
+                        {simCover ? (
+                          <CoverArt
+                            src={simCover}
+                            alt={sim.name}
+                            className="w-full h-full"
+                            rounded="50%"
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              borderRadius: '50%',
+                              background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
+                              border: '1px solid var(--border-subtle)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: 'var(--text-muted)',
+                            }}
+                          >
+                            <Mic2 size={34} />
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="album-play-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleQuickPlayArtist(sim);
+                        }}
+                        title={`${t('Play')} ${sim.name}`}
+                        style={{
+                          position: 'absolute',
+                          right: 6,
+                          bottom: 6,
+                          width: 42,
+                          height: 42,
+                          borderRadius: '50%',
+                          border: 'none',
+                          background: 'var(--accent)',
+                          color: '#fff',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                          boxShadow: '0 8px 20px rgba(0, 0, 0, 0.5)',
+                        }}
+                      >
+                        <Play size={18} fill="currentColor" style={{ marginLeft: 2 }} />
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        marginTop: 10,
+                        fontSize: 14,
+                        fontWeight: 600,
+                        color: 'var(--text-primary)',
+                        lineHeight: 1.3,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {sim.name}
+                    </div>
+                    <div
+                      style={{
+                        marginTop: 4,
+                        fontSize: 12.5,
+                        color: 'var(--text-secondary)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {subtitle}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 };

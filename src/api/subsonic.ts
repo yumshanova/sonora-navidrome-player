@@ -264,11 +264,11 @@ export class SubsonicClient {
     return { artist, albums: album };
   }
 
-  async getArtistInfo(id: string): Promise<SubsonicArtistInfo | null> {
+  async getArtistInfo(id: string, count = 12): Promise<SubsonicArtistInfo | null> {
     try {
       const res = await this.request<{ artistInfo2?: SubsonicArtistInfo }>('getArtistInfo2', {
         id,
-        count: 8,
+        count,
       });
       return res.artistInfo2 ?? null;
     } catch {

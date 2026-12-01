@@ -621,6 +621,7 @@ const AppShell: React.FC<AppShellProps> = ({
               client={client}
               lastfmApiKey={settings.lastfm?.apiKey}
               onBack={goBack}
+              onSelectArtist={(id) => navigate({ name: 'artist', id })}
               onSelectAlbum={(id) => navigate({ name: 'album', id })}
               onAddToPlaylist={setPlaylistModalSong}
             />
