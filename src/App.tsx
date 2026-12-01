@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   ChevronLeft,
   ChevronRight,
   Disc3,
@@ -12,6 +13,7 @@ import {
   Settings,
   Tag,
 } from 'lucide-react';
+import { I18nProvider, useI18n } from './i18n';
 import { SubsonicClient } from './api/subsonic';
 import { AlbumDetailView } from './components/AlbumGrid';
 import { AlbumsBrowseView } from './components/AlbumsBrowseView';
@@ -20,7 +22,9 @@ import { EqualizerModal } from './components/EqualizerModal';
 import { FavoritesView, GenresView } from './components/FavoritesAndGenres';
 import { FullscreenLyrics } from './components/FullscreenLyrics';
 import { HomeView } from './components/HomeView';
+import { LastfmStatsView } from './components/LastfmStatsView';
 import { LoginScreen } from './components/LoginScreen';
+import { MiniPlayer } from './components/MiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistModal } from './components/PlaylistModal';
 import { PlaylistsView } from './components/PlaylistsView';
@@ -30,7 +34,7 @@ import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { isDesktopApp, useIsMobile } from './hooks/useIsMobile';
 import type { AppSettings, PingResult, ServerConfig, SubsonicSong } from './types/subsonic';
 import { useAlbumColor } from './utils/color';
-import { DEFAULT_FULLSCREEN_LYRICS, DEFAULT_SETTINGS, loadPersistedConfig, savePersistedConfig } from './utils/storage';
+import { DEFAULT_FULLSCREEN_LYRICS, DEFAULT_LASTFM, DEFAULT_SETTINGS, loadPersistedConfig, savePersistedConfig } from './utils/storage';
 
 type Route =
   | { name: 'home' }
@@ -41,6 +45,7 @@ type Route =
   | { name: 'playlists'; id?: string | null }
   | { name: 'favorites' }
   | { name: 'genres' }
+  | { name: 'lastfm' }
   | { name: 'search' }
   | { name: 'settings' };
 
@@ -64,6 +69,10 @@ export const App: React.FC = () => {
             fullscreenLyrics: {
               ...DEFAULT_FULLSCREEN_LYRICS,
               ...(saved.settings.fullscreenLyrics ?? {}),
+            },
+            lastfm: {
+              ...DEFAULT_LASTFM,
+              ...(saved.settings.lastfm ?? {}),
             },
           });
         }
@@ -121,25 +130,30 @@ export const App: React.FC = () => {
           fontSize: 14,
         }}
       >
-        Starting Sonora...
+        {settings.language === 'ru' ? 'Запуск Sonora...' : 'Starting Sonora...'}
       </div>
     );
   }
 
-  if (!client) {
-    return <LoginScreen initialConfig={serverConfig} onConnect={handleConnect} />;
-  }
-
   return (
-    <PlayerProvider client={client} settings={settings} onUpdateSettings={handleUpdateSettings}>
-      <AppShell
-        client={client}
-        pingInfo={pingInfo}
-        settings={settings}
-        onUpdateSettings={handleUpdateSettings}
-        onDisconnect={handleDisconnect}
-      />
-    </PlayerProvider>
+    <I18nProvider
+      language={settings.language}
+      onChangeLanguage={(language) => handleUpdateSettings({ language })}
+    >
+      {!client ? (
+        <LoginScreen initialConfig={serverConfig} onConnect={handleConnect} />
+      ) : (
+        <PlayerProvider client={client} settings={settings} onUpdateSettings={handleUpdateSettings}>
+          <AppShell
+            client={client}
+            pingInfo={pingInfo}
+            settings={settings}
+            onUpdateSettings={handleUpdateSettings}
+            onDisconnect={handleDisconnect}
+          />
+        </PlayerProvider>
+      )}
+    </I18nProvider>
   );
 };
 
@@ -160,6 +174,7 @@ const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const isMobile = useIsMobile();
   const desktop = isDesktopApp();
+  const { t } = useI18n();
   const { currentTrack, togglePlay, next, prev, toggleMute } = usePlayer();
   const [navHistory, setNavHistory] = useState<{ entries: Route[]; index: number }>({
     entries: [{ name: 'home' }],
@@ -171,7 +186,8 @@ const AppShell: React.FC<AppShellProps> = ({
   );
   const [fullscreenLyrics, setFullscreenLyrics] = useState(false);
   const [equalizerOpen, setEqualizerOpen] = useState(false);
-  const [playlistModalSong, setPlaylistModalSong] = useState<SubsonicSong | null>(null);
+  const [miniMode, setMiniMode] = useState(false);
+  const [playlistModalSong, setPlaylistModalSong] = useState<SubsonicSong | SubsonicSong[] | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const lastMouseNavRef = useRef<number>(0);
 
@@ -355,15 +371,32 @@ const AppShell: React.FC<AppShellProps> = ({
     setActiveDrawer((prevTab) => (prevTab === tab ? null : tab));
   };
 
+  const toggleMiniMode = useCallback((nextValue?: boolean) => {
+    setMiniMode((prevVal) => {
+      const target = typeof nextValue === 'boolean' ? nextValue : !prevVal;
+      window.sonoraDesktop?.setMiniMode?.(target);
+      return target;
+    });
+  }, []);
+
   const navItems: Array<{ id: Route['name']; label: string; icon: React.ReactNode }> = [
-    { id: 'home', label: 'Home', icon: <Home size={17} /> },
-    { id: 'search', label: 'Search', icon: <Search size={17} /> },
-    { id: 'albums', label: 'Albums', icon: <Library size={17} /> },
-    { id: 'artists', label: 'Artists', icon: <Mic2 size={17} /> },
-    { id: 'playlists', label: 'Playlists', icon: <ListMusic size={17} /> },
-    { id: 'favorites', label: 'Favorites', icon: <Heart size={17} /> },
-    { id: 'genres', label: 'Genres', icon: <Tag size={17} /> },
+    { id: 'home', label: t('Home'), icon: <Home size={17} /> },
+    { id: 'search', label: t('Search'), icon: <Search size={17} /> },
+    { id: 'albums', label: t('Albums'), icon: <Library size={17} /> },
+    { id: 'artists', label: t('Artists'), icon: <Mic2 size={17} /> },
+    { id: 'playlists', label: t('Playlists'), icon: <ListMusic size={17} /> },
+    { id: 'favorites', label: t('Favorites'), icon: <Heart size={17} /> },
+    { id: 'genres', label: t('Genres'), icon: <Tag size={17} /> },
+    { id: 'lastfm', label: t('Stats & Wrapped'), icon: <BarChart3 size={17} /> },
   ];
+
+  if (miniMode) {
+    return (
+      <div className="sonora-theme-root" style={{ ...themeVars, height: '100%', width: '100%' }}>
+        <MiniPlayer client={client} onExit={() => toggleMiniMode(false)} />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -404,7 +437,7 @@ const AppShell: React.FC<AppShellProps> = ({
               <button
                 onClick={goBack}
                 disabled={!canGoBack}
-                title="Back (Mouse XButton1 / Alt+Left)"
+                title={t('Back (Mouse XButton1 / Alt+Left)')}
                 style={titleNavBtnStyle(canGoBack)}
               >
                 <ChevronLeft size={15} />
@@ -412,7 +445,7 @@ const AppShell: React.FC<AppShellProps> = ({
               <button
                 onClick={goForward}
                 disabled={!canGoForward}
-                title="Forward (Mouse XButton2 / Alt+Right)"
+                title={t('Forward (Mouse XButton2 / Alt+Right)')}
                 style={titleNavBtnStyle(canGoForward)}
               >
                 <ChevronRight size={15} />
@@ -460,7 +493,7 @@ const AppShell: React.FC<AppShellProps> = ({
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <div style={{ padding: '4px 10px 8px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--text-muted)' }}>
-                Library
+                {t('Library')}
               </div>
               {navItems.map((item) => {
                 const active =
@@ -516,7 +549,7 @@ const AppShell: React.FC<AppShellProps> = ({
               }}
             >
               <Settings size={17} />
-              Settings
+              {t('Settings')}
             </button>
           </nav>
         )}
@@ -576,6 +609,7 @@ const AppShell: React.FC<AppShellProps> = ({
             <ArtistDetailView
               artistId={route.id}
               client={client}
+              lastfmApiKey={settings.lastfm?.apiKey}
               onBack={goBack}
               onSelectAlbum={(id) => navigate({ name: 'album', id })}
               onAddToPlaylist={setPlaylistModalSong}
@@ -608,6 +642,17 @@ const AppShell: React.FC<AppShellProps> = ({
               onSelectAlbum={(id) => navigate({ name: 'album', id })}
               onSelectArtist={(id) => navigate({ name: 'artist', id })}
               onAddToPlaylist={setPlaylistModalSong}
+            />
+          )}
+
+          {route.name === 'lastfm' && (
+            <LastfmStatsView
+              client={client}
+              apiKey={settings.lastfm?.apiKey}
+              username={settings.lastfm?.username}
+              onSelectAlbum={(id) => navigate({ name: 'album', id })}
+              onSelectArtist={(id) => navigate({ name: 'artist', id })}
+              onOpenSettings={() => navigate({ name: 'settings' })}
             />
           )}
 
@@ -645,6 +690,8 @@ const AppShell: React.FC<AppShellProps> = ({
             onSelectArtist={(id) => navigate({ name: 'artist', id })}
             onAddToPlaylist={setPlaylistModalSong}
             geminiApiKey={settings.geminiApiKey}
+            lastfmApiKey={settings.lastfm?.apiKey}
+            lastfmUsername={settings.lastfm?.username}
             onClose={() => setActiveDrawer(null)}
           />
         )}
@@ -659,6 +706,7 @@ const AppShell: React.FC<AppShellProps> = ({
         onToggleDrawer={toggleDrawer}
         onOpenFullscreenLyrics={() => setFullscreenLyrics((v) => !v)}
         onToggleEqualizer={() => setEqualizerOpen((v) => !v)}
+        onToggleMiniMode={() => toggleMiniMode(true)}
         onAlbumClick={(id) => navigate({ name: 'album', id })}
         onArtistClick={(id) => navigate({ name: 'artist', id })}
       />

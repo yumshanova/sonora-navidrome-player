@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Disc3, Globe, Lock, Server, User, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
+import { useI18n } from '../i18n';
 import { normalizeServerUrl, SubsonicApiError, SubsonicClient } from '../api/subsonic';
 import { isDesktopApp } from '../hooks/useIsMobile';
 import type { PingResult, ServerConfig } from '../types/subsonic';
@@ -10,6 +11,7 @@ interface LoginScreenProps {
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConnect }) => {
+  const { lang, setLang, t } = useI18n();
   const [url, setUrl] = useState(initialConfig?.url ?? 'http://localhost:4533');
   const [username, setUsername] = useState(initialConfig?.username ?? '');
   const [password, setPassword] = useState(initialConfig?.password ?? '');
@@ -20,11 +22,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
     e.preventDefault();
     const cleanUrl = normalizeServerUrl(url);
     if (!cleanUrl) {
-      setError('Please enter your Navidrome server URL.');
+      setError(t('Please enter your Navidrome server URL.'));
       return;
     }
     if (!username.trim()) {
-      setError('Please enter your username.');
+      setError(t('Please enter your username.'));
       return;
     }
 
@@ -40,24 +42,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
       const client = new SubsonicClient(config);
       const ping = await client.ping();
       if (!ping.ok) {
-        throw new Error('Server responded but ping check did not return ok.');
+        throw new Error(t('Server responded but ping check did not return ok.'));
       }
       onConnect(config, ping);
     } catch (err) {
       if (err instanceof SubsonicApiError) {
         if (err.code === 40) {
-          setError('Wrong username or password (Subsonic error 40).');
+          setError(t('Wrong username or password (Subsonic error 40).'));
         } else {
-          setError(`Server error (${err.code}): ${err.message}`);
+          setError(`${lang === 'ru' ? 'Ошибка сервера' : 'Server error'} (${err.code}): ${err.message}`);
         }
       } else if (err instanceof Error) {
         setError(
           err.message.includes('Failed to fetch')
-            ? `Could not reach ${cleanUrl}. Check the URL, port, and that Navidrome is running.`
+            ? lang === 'ru'
+              ? `Не удалось подключиться к ${cleanUrl}. Проверьте URL, порт и что Navidrome запущен.`
+              : `Could not reach ${cleanUrl}. Check the URL, port, and that Navidrome is running.`
             : err.message
         );
       } else {
-        setError('Unable to connect to Navidrome server.');
+        setError(t('Unable to connect to Navidrome server.'));
       }
     } finally {
       setLoading(false);
@@ -82,12 +86,36 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
           height: isDesktopApp() ? 38 : 'max(20px, env(safe-area-inset-top))',
           display: 'flex',
           alignItems: 'center',
-          padding: '0 16px',
+          justifyContent: 'space-between',
+          padding: isDesktopApp() ? '0 150px 0 16px' : '0 16px',
           fontSize: 12,
           color: 'var(--text-muted)',
         }}
       >
-        {isDesktopApp() ? 'Sonora · Navidrome Desktop Player' : ''}
+        <span>{isDesktopApp() ? t('Sonora · Navidrome Desktop Player') : ''}</span>
+        <div className="no-drag" style={{ display: 'flex', gap: 4 }}>
+          {(['en', 'ru'] as const).map((code) => (
+            <button
+              key={code}
+              type="button"
+              onClick={() => setLang(code)}
+              style={{
+                height: 24,
+                padding: '0 8px',
+                borderRadius: 6,
+                border: '1px solid',
+                borderColor: lang === code ? 'var(--accent-border)' : 'var(--border-subtle)',
+                background: lang === code ? 'var(--accent-pill)' : 'transparent',
+                color: lang === code ? '#fff' : 'var(--text-muted)',
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {code === 'en' ? 'EN' : 'RU'}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div
@@ -129,10 +157,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
             </div>
             <div>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em' }}>
-                Connect to Navidrome
+                {t('Connect to Navidrome')}
               </h1>
               <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-                Subsonic &amp; OpenSubsonic salted token authentication
+                {t('Subsonic & OpenSubsonic salted token authentication')}
               </p>
             </div>
           </div>
@@ -140,7 +168,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>
-                Server URL
+                {t('Server URL')}
               </span>
               <div style={inputWrapperStyle}>
                 <Globe size={16} color="var(--text-muted)" />
@@ -157,7 +185,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>
-                Username
+                {t('Username')}
               </span>
               <div style={inputWrapperStyle}>
                 <User size={16} color="var(--text-muted)" />
@@ -165,7 +193,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Your Navidrome username"
+                  placeholder={t('Your Navidrome username')}
                   style={inputStyle}
                 />
               </div>
@@ -173,7 +201,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>
-                Password
+                {t('Password')}
               </span>
               <div style={inputWrapperStyle}>
                 <Lock size={16} color="var(--text-muted)" />
@@ -181,7 +209,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Your password"
+                  placeholder={t('Your password')}
                   style={inputStyle}
                 />
               </div>
@@ -232,12 +260,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
               {loading ? (
                 <>
                   <Loader2 size={17} className="spin" />
-                  Connecting...
+                  {t('Connecting...')}
                 </>
               ) : (
                 <>
                   <Server size={16} />
-                  Connect to Server
+                  {t('Connect to Server')}
                   <ArrowRight size={16} />
                 </>
               )}
@@ -253,7 +281,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
               textAlign: 'center',
             }}
           >
-            Credentials are stored locally on your machine and authenticated with salted MD5 tokens.
+            {t('Credentials are stored locally on your machine and authenticated with salted MD5 tokens.')}
           </p>
         </div>
       </div>

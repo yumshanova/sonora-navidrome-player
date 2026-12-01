@@ -66,6 +66,12 @@ function writeConfig(data: PersistedData): void {
  * so the Windows tray and window icon never depend on external asset files.
  */
 function createAppIcon(): Electron.NativeImage {
+  const pngPath = path.join(__dirname, '../build/icon.png');
+  if (fs.existsSync(pngPath)) {
+    const img = nativeImage.createFromPath(pngPath);
+    if (!img.isEmpty()) return img;
+  }
+
   const size = 32;
   const buf = Buffer.alloc(size * size * 4);
   const cx = (size - 1) / 2;
@@ -312,6 +318,70 @@ if (!gotLock) {
       return true;
     });
 
+    ipcMain.handle('album:find-local-cover', (_event, trackPath: string) => {
+      try {
+        if (!trackPath || typeof trackPath !== 'string') return null;
+        const dir = path.dirname(trackPath);
+        if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+          return null;
+        }
+        const entries = fs.readdirSync(dir);
+        const preferred = [
+          'cover.mp4',
+          'cover.webm',
+          'cover.mov',
+          'cover.m3u8',
+          'folder.mp4',
+          'folder.webm',
+          'animated.mp4',
+          'animated.webm',
+          'cover.gif',
+          'cover.webp',
+          'folder.gif',
+          'folder.webp',
+          'animated.gif',
+          'animated.webp',
+        ];
+        const lowerMap = new Map(entries.map((name) => [name.toLowerCase(), name]));
+        let chosen: string | undefined;
+        for (const candidate of preferred) {
+          const hit = lowerMap.get(candidate);
+          if (hit) {
+            chosen = hit;
+            break;
+          }
+        }
+        if (!chosen) {
+          chosen = entries.find((name) => /\.(mp4|webm|mov|m4v|m3u8|gif)$/i.test(name));
+        }
+        if (!chosen) return null;
+
+        const fullPath = path.join(dir, chosen);
+        const stat = fs.statSync(fullPath);
+        if (!stat.isFile() || stat.size > 150 * 1024 * 1024) return null;
+
+        const ext = path.extname(chosen).toLowerCase();
+        const mimeMap: Record<string, string> = {
+          '.mp4': 'video/mp4',
+          '.m4v': 'video/mp4',
+          '.webm': 'video/webm',
+          '.mov': 'video/quicktime',
+          '.m3u8': 'application/vnd.apple.mpegurl',
+          '.gif': 'image/gif',
+          '.webp': 'image/webp',
+          '.apng': 'image/apng',
+        };
+        const bytes = fs.readFileSync(fullPath);
+        return {
+          name: chosen,
+          mimeType: mimeMap[ext] ?? 'application/octet-stream',
+          bytes: new Uint8Array(bytes),
+        };
+      } catch {
+        return null;
+      }
+    });
+
     ipcMain.on(
       'player:update-state',
       (
@@ -355,6 +425,29 @@ if (!gotLock) {
           });
         } catch {
           // Ignore on platforms where titleBarOverlay is unavailable
+        }
+      }
+    });
+
+    let normalWindowBounds: Electron.Rectangle | null = null;
+    ipcMain.on('window:set-mini-mode', (_event, enabled: boolean) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (enabled) {
+        if (!mainWindow.isAlwaysOnTop()) {
+          normalWindowBounds = mainWindow.getBounds();
+        }
+        mainWindow.setMinimumSize(360, 164);
+        mainWindow.setResizable(false);
+        mainWindow.setAlwaysOnTop(true, 'floating');
+        mainWindow.setSize(400, 182, true);
+      } else {
+        mainWindow.setAlwaysOnTop(false);
+        mainWindow.setResizable(true);
+        mainWindow.setMinimumSize(920, 620);
+        if (normalWindowBounds) {
+          mainWindow.setBounds(normalWindowBounds, true);
+        } else {
+          mainWindow.setSize(1280, 820, true);
         }
       }
     });

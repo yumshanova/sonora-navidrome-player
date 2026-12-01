@@ -1,7 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { lastfmScrobble, lastfmSetLove, lastfmUpdateNowPlaying } from '../api/lastfm';
+import { fetchRecommendedTracks } from '../api/recommendations';
 import { SubsonicClient } from '../api/subsonic';
 import { DEFAULT_EQUALIZER, EQ_BANDS } from '../audio/equalizer';
 import type { AppSettings, EqualizerSettings, SubsonicSong } from '../types/subsonic';
+import { getOfflineAudioObjectUrl } from '../utils/offlineCache';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -18,15 +21,26 @@ interface PlayerContextValue {
   muted: boolean;
   shuffle: boolean;
   repeat: RepeatMode;
+  playbackRate: number;
+  sleepRemainingSec: number | null;
+  sleepTimerEndOfTrack: boolean;
+  loopA: number | null;
+  loopB: number | null;
   equalizer: EqualizerSettings;
   analyserNode: AnalyserNode | null;
   getPlaybackTimeMs: () => number;
   updateEqualizer: (next: EqualizerSettings) => void;
+  setPlaybackRate: (rate: number) => void;
+  setSleepTimer: (mode: number | 'end_of_track' | null) => void;
+  setLoopA: (seconds: number | null) => void;
+  setLoopB: (seconds: number | null) => void;
+  clearABLoop: () => void;
   playQueue: (songs: SubsonicSong[], startIndex?: number) => void;
   playIndex: (index: number) => void;
   playNextInQueue: (song: SubsonicSong) => void;
   addToQueue: (songs: SubsonicSong | SubsonicSong[]) => void;
   removeFromQueue: (index: number) => void;
+  moveInQueue: (fromIndex: number, toIndex: number) => void;
   clearQueue: () => void;
   togglePlay: () => void;
   next: () => void;
@@ -69,6 +83,26 @@ function buildEqualPowerCurve(direction: 'in' | 'out', steps = 32): Float32Array
   return curve;
 }
 
+function computeReplayGainLinear(
+  song: SubsonicSong | null,
+  enabled: boolean,
+  mode: 'track' | 'album'
+): number {
+  if (!enabled || !song?.replayGain) return 1;
+  const rg = song.replayGain;
+  const db =
+    mode === 'album'
+      ? rg.albumGain ?? rg.trackGain
+      : rg.trackGain ?? rg.albumGain;
+  if (typeof db !== 'number' || !Number.isFinite(db)) return 1;
+  let linear = Math.pow(10, db / 20);
+  const peak = mode === 'album' ? rg.albumPeak ?? rg.trackPeak : rg.trackPeak ?? rg.albumPeak;
+  if (typeof peak === 'number' && peak > 0) {
+    linear = Math.min(linear, 1 / peak);
+  }
+  return Math.max(0.15, Math.min(2.5, linear));
+}
+
 export const PlayerProvider: React.FC<PlayerProviderProps> = ({
   client,
   settings,
@@ -84,9 +118,36 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainARef = useRef<GainNode | null>(null);
   const gainBRef = useRef<GainNode | null>(null);
+  const replayGainNodeRef = useRef<GainNode | null>(null);
   const preampNodeRef = useRef<GainNode | null>(null);
   const filterNodesRef = useRef<BiquadFilterNode[]>([]);
   const [analyserNode, setAnalyserNode] = useState<AnalyserNode | null>(null);
+
+  const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(null);
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
+  const [sleepTimerEndOfTrack, setSleepTimerEndOfTrack] = useState(false);
+  const sleepEndOfTrackRef = useRef(false);
+  sleepEndOfTrackRef.current = sleepTimerEndOfTrack;
+
+  const [loopA, setLoopAState] = useState<number | null>(null);
+  const [loopB, setLoopBState] = useState<number | null>(null);
+  const loopARef = useRef<number | null>(null);
+  const loopBRef = useRef<number | null>(null);
+  loopARef.current = loopA;
+  loopBRef.current = loopB;
+
+  const blobUrlsRef = useRef<{ A?: string; B?: string }>({});
+  const setDeckSource = useCallback((deckKey: DeckId, el: HTMLAudioElement, url: string) => {
+    const oldBlob = blobUrlsRef.current[deckKey];
+    if (oldBlob && oldBlob !== url) {
+      URL.revokeObjectURL(oldBlob);
+      delete blobUrlsRef.current[deckKey];
+    }
+    if (url.startsWith('blob:')) {
+      blobUrlsRef.current[deckKey] = url;
+    }
+    el.src = url;
+  }, []);
 
   const transitioningRef = useRef(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -113,10 +174,20 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
 
   const equalizer = settings.equalizer ?? DEFAULT_EQUALIZER;
   const gaplessEnabled = settings.gapless ?? true;
+  const autoplayEnabled = settings.autoplay ?? true;
+  const replayGainEnabled = settings.replayGainEnabled ?? false;
+  const replayGainMode = settings.replayGainMode ?? 'track';
+  const playbackRate = Math.max(0.5, Math.min(2, settings.playbackRate ?? 1));
   const crossfadeSeconds = Math.max(0, Math.min(12, settings.crossfadeSeconds ?? 0));
 
   const scrobbledTrackRef = useRef<string | null>(null);
   const nowPlayingSentRef = useRef<string | null>(null);
+  const lfmScrobbledTrackRef = useRef<string | null>(null);
+  const lfmNowPlayingSentRef = useRef<string | null>(null);
+  const lastfmRef = useRef(settings.lastfm);
+  lastfmRef.current = settings.lastfm;
+  const prefetchedAutoplayRef = useRef<{ forTrackId: string; songs: SubsonicSong[] } | null>(null);
+  const autoplayFetchingRef = useRef<string | null>(null);
   const volumeRef = useRef(volume);
   const mutedRef = useRef(muted);
   volumeRef.current = volume;
@@ -248,6 +319,8 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       gainA.gain.value = activeDeckRef.current === 'A' ? 1 : 0;
       gainB.gain.value = activeDeckRef.current === 'B' ? 1 : 0;
 
+      const replayGainNode = ctx.createGain();
+      replayGainNode.gain.value = 1;
       const preamp = ctx.createGain();
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
@@ -264,8 +337,9 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
 
       sourceA.connect(gainA);
       sourceB.connect(gainB);
-      gainA.connect(preamp);
-      gainB.connect(preamp);
+      gainA.connect(replayGainNode);
+      gainB.connect(replayGainNode);
+      replayGainNode.connect(preamp);
 
       let prevNode: AudioNode = preamp;
       for (const f of filters) {
@@ -278,6 +352,7 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       audioCtxRef.current = ctx;
       gainARef.current = gainA;
       gainBRef.current = gainB;
+      replayGainNodeRef.current = replayGainNode;
       preampNodeRef.current = preamp;
       filterNodesRef.current = filters;
       setAnalyserNode(analyser);
@@ -352,6 +427,81 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
     }
   }, [settings.volume]);
 
+  // Sync playback rate & ReplayGain volume normalization
+  useEffect(() => {
+    for (const el of [deckARef.current, deckBRef.current]) {
+      if (el) {
+        el.playbackRate = playbackRate;
+        el.preservesPitch = true;
+      }
+    }
+  }, [playbackRate, activeDeck]);
+
+  useEffect(() => {
+    const ctx = audioCtxRef.current;
+    const rgNode = replayGainNodeRef.current;
+    if (!ctx || !rgNode) return;
+    const target = computeReplayGainLinear(currentTrack, replayGainEnabled, replayGainMode);
+    rgNode.gain.setTargetAtTime(target, ctx.currentTime, 0.04);
+  }, [currentTrack, replayGainEnabled, replayGainMode]);
+
+  // Sleep timer countdown
+  useEffect(() => {
+    if (sleepTimerEndsAt === null) {
+      setSleepRemainingSec(null);
+      return;
+    }
+    const updateRemaining = () => {
+      const diffSec = Math.max(0, Math.ceil((sleepTimerEndsAt - Date.now()) / 1000));
+      setSleepRemainingSec(diffSec);
+      if (diffSec <= 0) {
+        cancelTransition(true);
+        deckARef.current?.pause();
+        deckBRef.current?.pause();
+        setIsPlaying(false);
+        setSleepTimerEndsAt(null);
+        setSleepTimerEndOfTrack(false);
+      }
+    };
+    updateRemaining();
+    const timer = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [sleepTimerEndsAt, cancelTransition]);
+
+  const setPlaybackRate = useCallback(
+    (rate: number) => {
+      const clamped = Math.max(0.5, Math.min(2, Number(rate.toFixed(2))));
+      onUpdateSettings({ playbackRate: clamped });
+    },
+    [onUpdateSettings]
+  );
+
+  const setSleepTimer = useCallback((mode: number | 'end_of_track' | null) => {
+    if (mode === null) {
+      setSleepTimerEndsAt(null);
+      setSleepTimerEndOfTrack(false);
+    } else if (mode === 'end_of_track') {
+      setSleepTimerEndsAt(null);
+      setSleepTimerEndOfTrack(true);
+    } else {
+      setSleepTimerEndOfTrack(false);
+      setSleepTimerEndsAt(Date.now() + Math.max(1, mode) * 60_000);
+    }
+  }, []);
+
+  const setLoopA = useCallback((seconds: number | null) => {
+    setLoopAState(seconds);
+  }, []);
+
+  const setLoopB = useCallback((seconds: number | null) => {
+    setLoopBState(seconds);
+  }, []);
+
+  const clearABLoop = useCallback(() => {
+    setLoopAState(null);
+    setLoopBState(null);
+  }, []);
+
   const setVolume = useCallback(
     (nextVol: number) => {
       const clamped = Math.max(0, Math.min(1, nextVol));
@@ -380,6 +530,8 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       setActiveDeck(incomingKey);
       scrobbledTrackRef.current = null;
       nowPlayingSentRef.current = null;
+      lfmScrobbledTrackRef.current = null;
+      lfmNowPlayingSentRef.current = null;
       handoffRef.current = { deck: incomingKey, trackId: targetTrack.id };
       preloadedRef.current = null;
       setError(null);
@@ -609,9 +761,13 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
 
     cancelTransition(true);
 
-    const streamUrl = client.getStreamUrl(currentTrack.id, settings.transcodeBitRate);
+    let cancelled = false;
     scrobbledTrackRef.current = null;
     nowPlayingSentRef.current = null;
+    lfmScrobbledTrackRef.current = null;
+    lfmNowPlayingSentRef.current = null;
+    setLoopAState(null);
+    setLoopBState(null);
     setError(null);
     setIsLoading(true);
     setCurrentTime(0);
@@ -619,21 +775,160 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
 
     ensureAudioGraph();
     setDeckGainValue(activeDeckRef.current, 1);
-    audio.src = streamUrl;
-    audio
-      .play()
-      .then(() => {
-        setIsPlaying(true);
-        setIsLoading(false);
+
+    const resolveAndPlay = async () => {
+      const offlineUrl = await getOfflineAudioObjectUrl(currentTrack.id);
+      if (cancelled) {
+        if (offlineUrl) URL.revokeObjectURL(offlineUrl);
+        return;
+      }
+      const streamUrl =
+        offlineUrl ?? client.getStreamUrl(currentTrack.id, settings.transcodeBitRate);
+      setDeckSource(activeDeckRef.current, audio, streamUrl);
+      audio.playbackRate = playbackRate;
+      audio.preservesPitch = true;
+      audio
+        .play()
+        .then(() => {
+          if (!cancelled) {
+            setIsPlaying(true);
+            setIsLoading(false);
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setIsLoading(false);
+            setIsPlaying(false);
+            if (err?.name !== 'AbortError') {
+              setError('Playback failed. Check server connection or audio format.');
+            }
+          }
+        });
+    };
+
+    void resolveAndPlay();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTrackId, client, settings.transcodeBitRate]);
+
+  // Preload recommended autoplay tracks when playing the final song in the queue
+  useEffect(() => {
+    if (
+      !client ||
+      !currentTrack ||
+      !autoplayEnabled ||
+      repeat !== 'off' ||
+      currentIndex < 0 ||
+      currentIndex !== queue.length - 1
+    ) {
+      return;
+    }
+
+    if (
+      prefetchedAutoplayRef.current?.forTrackId === currentTrack.id ||
+      autoplayFetchingRef.current === currentTrack.id
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const seed = currentTrack;
+    autoplayFetchingRef.current = seed.id;
+
+    fetchRecommendedTracks(client, seed, queue, settings.lastfm?.apiKey, 12)
+      .then((recs) => {
+        if (cancelled) return;
+        if (recs.length > 0) {
+          prefetchedAutoplayRef.current = { forTrackId: seed.id, songs: recs };
+        }
       })
-      .catch((err) => {
-        setIsLoading(false);
-        setIsPlaying(false);
-        if (err?.name !== 'AbortError') {
-          setError('Playback failed. Check server connection or audio format.');
+      .catch(() => {})
+      .finally(() => {
+        if (autoplayFetchingRef.current === seed.id) {
+          autoplayFetchingRef.current = null;
         }
       });
-  }, [activeTrackId, client, settings.transcodeBitRate]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    client,
+    activeTrackId,
+    currentIndex,
+    queue.length,
+    repeat,
+    autoplayEnabled,
+    settings.lastfm?.apiKey,
+  ]);
+
+  const flushPrefetchedAutoplayBeforeEnd = useCallback(
+    (seedTrackId: string): boolean => {
+      const pending = prefetchedAutoplayRef.current;
+      if (!pending || pending.forTrackId !== seedTrackId || pending.songs.length === 0) {
+        return false;
+      }
+      prefetchedAutoplayRef.current = null;
+      const toAppend = pending.songs;
+      setQueue((prevQueue) => {
+        const existing = new Set(prevQueue.map((s) => s.id));
+        const fresh = toAppend.filter((s) => !existing.has(s.id));
+        return fresh.length > 0 ? [...prevQueue, ...fresh] : prevQueue;
+      });
+      return true;
+    },
+    []
+  );
+
+  const triggerAutoplayOnEnd = useCallback(
+    async (seedTrack: SubsonicSong) => {
+      if (!client || !autoplayEnabled) {
+        setIsPlaying(false);
+        return;
+      }
+
+      const pending = prefetchedAutoplayRef.current;
+      let recs = pending?.forTrackId === seedTrack.id ? pending.songs : [];
+      prefetchedAutoplayRef.current = null;
+
+      if (recs.length === 0) {
+        setIsLoading(true);
+        try {
+          recs = await fetchRecommendedTracks(
+            client,
+            seedTrack,
+            queue,
+            lastfmRef.current?.apiKey,
+            12
+          );
+        } catch {
+          recs = [];
+        }
+      }
+
+      if (recs.length === 0) {
+        setIsLoading(false);
+        setIsPlaying(false);
+        return;
+      }
+
+      setQueue((prevQueue) => {
+        const existing = new Set(prevQueue.map((s) => s.id));
+        const fresh = recs.filter((s) => !existing.has(s.id));
+        if (fresh.length === 0) {
+          setIsLoading(false);
+          setIsPlaying(false);
+          return prevQueue;
+        }
+        const startAt = prevQueue.length;
+        setCurrentIndex(startAt);
+        return [...prevQueue, ...fresh];
+      });
+    },
+    [autoplayEnabled, client, queue]
+  );
 
   const next = useCallback(() => {
     if (queue.length === 0) return;
@@ -647,13 +942,23 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       setCurrentIndex(currentIndex + 1);
     } else if (repeat === 'all') {
       setCurrentIndex(0);
+    } else if (autoplayEnabled && currentTrack) {
+      void triggerAutoplayOnEnd(currentTrack);
     } else {
       setIsPlaying(false);
       if (audioRef.current) {
         audioRef.current.pause();
       }
     }
-  }, [cancelTransition, queue.length, currentIndex, repeat]);
+  }, [
+    autoplayEnabled,
+    cancelTransition,
+    currentIndex,
+    currentTrack,
+    queue.length,
+    repeat,
+    triggerAutoplayOnEnd,
+  ]);
 
   const prev = useCallback(() => {
     const audio = audioRef.current;
@@ -716,6 +1021,19 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       const t = audio.currentTime;
       setCurrentTime(t);
 
+      // A-B loop jump
+      if (
+        loopARef.current !== null &&
+        loopBRef.current !== null &&
+        loopBRef.current > loopARef.current &&
+        t >= loopBRef.current
+      ) {
+        audio.currentTime = loopARef.current;
+        setCurrentTime(loopARef.current);
+        setSeekSeq((s) => s + 1);
+        return;
+      }
+
       if (currentTrack && client && settings.scrobbleEnabled) {
         if (nowPlayingSentRef.current !== currentTrack.id && t > 1) {
           nowPlayingSentRef.current = currentTrack.id;
@@ -733,8 +1051,42 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
         }
       }
 
-      // Check crossfade or gapless end-of-track handoff
-      if (!audio.paused && !transitioningRef.current && repeat !== 'one') {
+      const lfm = lastfmRef.current;
+      if (currentTrack && lfm?.enabled && lfm.apiKey && lfm.apiSecret && lfm.sessionKey) {
+        if (lfmNowPlayingSentRef.current !== currentTrack.id && t > 1) {
+          lfmNowPlayingSentRef.current = currentTrack.id;
+          void lastfmUpdateNowPlaying(lfm, currentTrack);
+        }
+        const trackDur = audio.duration || currentTrack.duration || 0;
+        const lfmThreshold = Math.min(trackDur * 0.5, 240);
+        if (
+          lfmScrobbledTrackRef.current !== currentTrack.id &&
+          trackDur > 30 &&
+          t >= Math.max(30, lfmThreshold)
+        ) {
+          lfmScrobbledTrackRef.current = currentTrack.id;
+          void lastfmScrobble(lfm, currentTrack, Math.floor(Date.now() / 1000));
+        }
+      }
+
+      // Queue prefetched autoplay tracks slightly before end so gapless/crossfade stay seamless
+      if (
+        !audio.paused &&
+        !transitioningRef.current &&
+        autoplayEnabled &&
+        repeat === 'off' &&
+        currentTrack &&
+        currentIndex === queue.length - 1
+      ) {
+        const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+        const preloadWindow = Math.max(crossfadeSeconds + 2.5, 4);
+        if (dur > 0 && dur - t <= preloadWindow) {
+          flushPrefetchedAutoplayBeforeEnd(currentTrack.id);
+        }
+      }
+
+      // Check crossfade or gapless end-of-track handoff (skipped when sleep timer ends track)
+      if (!audio.paused && !transitioningRef.current && repeat !== 'one' && !sleepEndOfTrackRef.current) {
         const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
         if (dur > 0) {
           const remaining = dur - t;
@@ -777,9 +1129,16 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
     };
 
     const handleEnded = () => {
+      if (sleepEndOfTrackRef.current) {
+        setSleepTimerEndOfTrack(false);
+        setIsPlaying(false);
+        return;
+      }
       if (repeat === 'one') {
         audio.currentTime = 0;
         scrobbledTrackRef.current = null;
+        lfmScrobbledTrackRef.current = null;
+        lfmNowPlayingSentRef.current = null;
         audio.play().catch(() => {});
         return;
       }
@@ -792,10 +1151,14 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
         if (queue.length === 1) {
           audio.currentTime = 0;
           scrobbledTrackRef.current = null;
+          lfmScrobbledTrackRef.current = null;
+          lfmNowPlayingSentRef.current = null;
           audio.play().catch(() => {});
         } else {
           setCurrentIndex(0);
         }
+      } else if (autoplayEnabled && currentTrack) {
+        void triggerAutoplayOnEnd(currentTrack);
       } else {
         setIsPlaying(false);
       }
@@ -826,16 +1189,19 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
     };
   }, [
     activeDeck,
+    autoplayEnabled,
     client,
     crossfadeSeconds,
     currentIndex,
     currentTrack,
+    flushPrefetchedAutoplayBeforeEnd,
     gaplessEnabled,
     performGaplessHandoff,
     queue.length,
     repeat,
     settings.scrobbleEnabled,
     startCrossfadeTransition,
+    triggerAutoplayOnEnd,
   ]);
 
   // Windows SMTC MediaSession integration
@@ -1004,6 +1370,35 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
     setCurrentIndex(-1);
   }, [cancelTransition]);
 
+  const moveInQueue = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      if (fromIndex === toIndex) return;
+      setQueue((prevQueue) => {
+        if (
+          fromIndex < 0 ||
+          fromIndex >= prevQueue.length ||
+          toIndex < 0 ||
+          toIndex >= prevQueue.length
+        ) {
+          return prevQueue;
+        }
+        const nextQueue = [...prevQueue];
+        const [moved] = nextQueue.splice(fromIndex, 1);
+        nextQueue.splice(toIndex, 0, moved);
+
+        setCurrentIndex((ci) => {
+          if (ci === fromIndex) return toIndex;
+          if (fromIndex < ci && toIndex >= ci) return ci - 1;
+          if (fromIndex > ci && toIndex <= ci) return ci + 1;
+          return ci;
+        });
+
+        return nextQueue;
+      });
+    },
+    []
+  );
+
   const toggleShuffle = useCallback(() => {
     setShuffle((prevShuffle) => {
       const nextShuffle = !prevShuffle;
@@ -1039,6 +1434,9 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
         } else {
           await client.unstar({ id: song.id });
         }
+        if (lastfmRef.current) {
+          void lastfmSetLove(lastfmRef.current, song, nextStarred);
+        }
         return nextStarred;
       } catch {
         setStarredOverrides((prev) => ({ ...prev, [song.id]: currentlyStarred }));
@@ -1066,15 +1464,26 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       muted,
       shuffle,
       repeat,
+      playbackRate,
+      sleepRemainingSec,
+      sleepTimerEndOfTrack,
+      loopA,
+      loopB,
       equalizer,
       analyserNode,
       getPlaybackTimeMs,
       updateEqualizer,
+      setPlaybackRate,
+      setSleepTimer,
+      setLoopA,
+      setLoopB,
+      clearABLoop,
       playQueue,
       playIndex,
       playNextInQueue,
       addToQueue,
       removeFromQueue,
+      moveInQueue,
       clearQueue,
       togglePlay,
       next,
@@ -1100,15 +1509,26 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       muted,
       shuffle,
       repeat,
+      playbackRate,
+      sleepRemainingSec,
+      sleepTimerEndOfTrack,
+      loopA,
+      loopB,
       equalizer,
       analyserNode,
       getPlaybackTimeMs,
       updateEqualizer,
+      setPlaybackRate,
+      setSleepTimer,
+      setLoopA,
+      setLoopB,
+      clearABLoop,
       playQueue,
       playIndex,
       playNextInQueue,
       addToQueue,
       removeFromQueue,
+      moveInQueue,
       clearQueue,
       togglePlay,
       next,

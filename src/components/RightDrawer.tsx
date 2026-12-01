@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ExternalLink,
+  GripVertical,
   Heart,
   ListMusic,
   Loader2,
@@ -9,16 +11,19 @@ import {
   PanelRight,
   Play,
   Plus,
+  Radio,
   RotateCw,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { getCachedSongSummary, summarizeSong, type SongSummaryResult } from '../api/gemini';
+import { lastfmGetTrackInfo, type LastfmTrackInfo } from '../api/lastfm';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { findActiveLineIndex, useLyrics } from '../hooks/useLyrics';
+import { ruPlural, useI18n } from '../i18n';
 import type {
   SubsonicAlbumID3,
   SubsonicArtistID3,
@@ -26,7 +31,15 @@ import type {
   SubsonicSong,
 } from '../types/subsonic';
 import { formatDuration } from '../utils/format';
+import {
+  isAnimatedImageEntry,
+  isHlsVideoEntry,
+  resolveVideoForTrack,
+  VIDEO_UPDATED_EVENT,
+  type TrackVideoEntry,
+} from '../utils/videoStore';
 import { CoverArt } from './CoverArt';
+import { HlsVideo } from './HlsVideo';
 
 export type DrawerTab = 'nowPlaying' | 'queue' | 'lyrics';
 
@@ -39,6 +52,8 @@ interface RightDrawerProps {
   onSelectArtist?: (artistId: string) => void;
   onAddToPlaylist?: (song: SubsonicSong) => void;
   geminiApiKey?: string;
+  lastfmApiKey?: string;
+  lastfmUsername?: string;
   onClose: () => void;
 }
 
@@ -51,9 +66,12 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
   onSelectArtist,
   onAddToPlaylist,
   geminiApiKey,
+  lastfmApiKey,
+  lastfmUsername,
   onClose,
 }) => {
   const isMobile = useIsMobile();
+  const { lang, t } = useI18n();
   const {
     queue,
     currentIndex,
@@ -64,6 +82,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
     playIndex,
     playQueue,
     removeFromQueue,
+    moveInQueue,
     clearQueue,
     seek,
     toggleStarSong,
@@ -103,6 +122,8 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [isPlaying, lyrics, tab, getPlaybackTimeMs]);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
+  const previewLineRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const [previewOffsetY, setPreviewOffsetY] = useState(0);
 
   const [artistProfile, setArtistProfile] = useState<SubsonicArtistID3 | null>(null);
   const [artistAlbums, setArtistAlbums] = useState<SubsonicAlbumID3[]>([]);
@@ -112,12 +133,94 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
   );
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [dragQueueIdx, setDragQueueIdx] = useState<number | null>(null);
+  const [dropQueueIdx, setDropQueueIdx] = useState<number | null>(null);
+  const [lastfmTrack, setLastfmTrack] = useState<LastfmTrackInfo | null>(null);
+  const [coverVideo, setCoverVideo] = useState<TrackVideoEntry | null>(null);
+  const [coverVideoSrc, setCoverVideoSrc] = useState<string | null>(null);
+  const drawerVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const vid = drawerVideoRef.current;
+    if (!vid || !coverVideoSrc) return;
+    if (isPlaying) {
+      if (vid.paused) void vid.play().catch(() => {});
+    } else if (!vid.paused) {
+      vid.pause();
+    }
+  }, [isPlaying, coverVideoSrc]);
+
+  useEffect(() => {
+    let active = true;
+    let objUrl: string | null = null;
+    if (!currentTrack?.id) {
+      setCoverVideo(null);
+      setCoverVideoSrc(null);
+      return;
+    }
+
+    const loadCoverVideo = () => {
+      resolveVideoForTrack(currentTrack.id, currentTrack.albumId, currentTrack.path)
+        .then((entry) => {
+          if (!active) return;
+          if (!entry || entry.mode !== 'cover') {
+            setCoverVideo(null);
+            setCoverVideoSrc(null);
+            return;
+          }
+          setCoverVideo(entry);
+          if (objUrl) {
+            URL.revokeObjectURL(objUrl);
+            objUrl = null;
+          }
+          if (entry.blob) {
+            objUrl = URL.createObjectURL(entry.blob);
+            setCoverVideoSrc(objUrl);
+          } else {
+            setCoverVideoSrc(entry.url ?? null);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setCoverVideo(null);
+            setCoverVideoSrc(null);
+          }
+        });
+    };
+
+    loadCoverVideo();
+    window.addEventListener(VIDEO_UPDATED_EVENT, loadCoverVideo);
+    return () => {
+      active = false;
+      window.removeEventListener(VIDEO_UPDATED_EVENT, loadCoverVideo);
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    };
+  }, [currentTrack?.id, currentTrack?.albumId]);
 
   useEffect(() => {
     setSongSummary(getCachedSongSummary(currentTrack?.id));
     setSummaryLoading(false);
     setSummaryError(null);
   }, [currentTrack?.id]);
+
+  useEffect(() => {
+    if (!lastfmApiKey?.trim() || !currentTrack?.artist || !currentTrack?.title) {
+      setLastfmTrack(null);
+      return;
+    }
+    let cancelled = false;
+    lastfmGetTrackInfo(
+      lastfmApiKey,
+      currentTrack.artist,
+      currentTrack.title,
+      lastfmUsername
+    ).then((res) => {
+      if (!cancelled) setLastfmTrack(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [lastfmApiKey, lastfmUsername, currentTrack?.id, currentTrack?.artist, currentTrack?.title]);
 
   const handleSummarize = async (forceRefresh = false) => {
     if (!currentTrack) return;
@@ -182,27 +285,29 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
     }
   }, [tab, activeLineIndex]);
 
-  const previewLines = useMemo(() => {
+  const allPreviewLines = useMemo(() => {
     if (!lyrics || lyrics.line.length === 0) return [];
-    const nonEmpty = lyrics.line
+    return lyrics.line
       .map((l, idx) => ({ text: l.value.trim(), idx }))
       .filter((l) => l.text.length > 0);
-    if (nonEmpty.length === 0) return [];
+  }, [lyrics]);
 
-    if (lyrics.synced && activeLineIndex >= 0) {
-      const pos = nonEmpty.findIndex((l) => l.idx >= activeLineIndex);
-      const start = pos >= 0 ? pos : 0;
-      return nonEmpty.slice(start, start + 3).map((item) => ({
-        ...item,
-        active: item.idx === activeLineIndex,
-      }));
+  const activePreviewPos = useMemo(() => {
+    if (allPreviewLines.length === 0) return -1;
+    if (!lyrics?.synced || activeLineIndex < 0) return 0;
+    const pos = allPreviewLines.findIndex((l) => l.idx >= activeLineIndex);
+    return pos >= 0 ? pos : allPreviewLines.length - 1;
+  }, [allPreviewLines, lyrics?.synced, activeLineIndex]);
+
+  useEffect(() => {
+    if (tab !== 'nowPlaying' || activePreviewPos < 0) {
+      setPreviewOffsetY(0);
+      return;
     }
-
-    return nonEmpty.slice(0, 3).map((item, idx) => ({
-      ...item,
-      active: idx === 0,
-    }));
-  }, [lyrics, activeLineIndex]);
+    const targetIdx = allPreviewLines[activePreviewPos]?.idx;
+    const el = typeof targetIdx === 'number' ? previewLineRefs.current[targetIdx] : null;
+    setPreviewOffsetY(el ? el.offsetTop : 0);
+  }, [tab, activePreviewPos, allPreviewLines, currentTrack?.id]);
 
   const relatedAlbums = useMemo(() => {
     return artistAlbums
@@ -303,7 +408,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
             <button
               type="button"
               onClick={() => onTabChange('queue')}
-              title="Queue"
+              title={t('Queue')}
               style={iconActionBtnStyle}
             >
               <ListMusic size={15} />
@@ -311,7 +416,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
             <button
               type="button"
               onClick={() => onTabChange('lyrics')}
-              title="Full Lyrics"
+              title={t('Full Lyrics')}
               style={iconActionBtnStyle}
             >
               <MessageSquareQuote size={15} />
@@ -319,7 +424,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
             <button
               type="button"
               onClick={onClose}
-              title="Close panel"
+              title={t('Close panel')}
               style={iconActionBtnStyle}
             >
               <X size={16} />
@@ -342,24 +447,24 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
             <button
               onClick={() => onTabChange('nowPlaying')}
               style={tabBtnStyle(false)}
-              title="Now Playing View"
+              title={t('Now Playing View')}
             >
               <PanelRight size={14} />
-              Playing
+              {t('Playing')}
             </button>
             <button
               onClick={() => onTabChange('queue')}
               style={tabBtnStyle(tab === 'queue')}
             >
               <ListMusic size={14} />
-              Queue ({queue.length})
+              {t('Queue')} ({queue.length})
             </button>
             <button
               onClick={() => onTabChange('lyrics')}
               style={tabBtnStyle(tab === 'lyrics')}
             >
               <MessageSquareQuote size={14} />
-              Lyrics
+              {t('Lyrics')}
             </button>
           </div>
 
@@ -367,7 +472,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
             {tab === 'lyrics' && (
               <button
                 onClick={onOpenFullscreenLyrics}
-                title="Fullscreen Lyrics (L)"
+                title={t('Fullscreen Lyrics (L)')}
                 style={iconActionBtnStyle}
               >
                 <Maximize2 size={15} />
@@ -375,7 +480,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
             )}
             <button
               onClick={onClose}
-              title="Close panel"
+              title={t('Close panel')}
               style={iconActionBtnStyle}
             >
               <X size={16} />
@@ -398,11 +503,11 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
         >
           {!currentTrack ? (
             <div style={{ padding: '64px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Play a track to see artwork, live lyrics preview, and artist details here.
+              {t('Play a track to see artwork, live lyrics preview, and artist details here.')}
             </div>
           ) : (
             <>
-              {/* Large Cover Art */}
+              {/* Large Cover Art (or Animated Album Cover Video) */}
               <div
                 onClick={() => {
                   if (currentTrack.albumId && onSelectAlbum) {
@@ -419,12 +524,26 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                   flexShrink: 0,
                 }}
               >
-                <CoverArt
-                  src={client.getCoverArtUrl(currentTrack.coverArt, 600)}
-                  alt={currentTrack.album ?? currentTrack.title}
-                  className="w-full h-full"
-                  rounded="10px"
-                />
+                {coverVideo && coverVideoSrc ? (
+                  <HlsVideo
+                    videoRef={drawerVideoRef}
+                    src={coverVideoSrc}
+                    isHls={isHlsVideoEntry(coverVideo)}
+                    isImage={isAnimatedImageEntry(coverVideo)}
+                    alt={currentTrack.album ?? currentTrack.title}
+                    autoPlay={isPlaying}
+                    loop
+                    className="w-full h-full"
+                    style={{ objectFit: 'cover', display: 'block', borderRadius: 10 }}
+                  />
+                ) : (
+                  <CoverArt
+                    src={client.getCoverArtUrl(currentTrack.coverArt, 600)}
+                    alt={currentTrack.album ?? currentTrack.title}
+                    className="w-full h-full"
+                    rounded="10px"
+                  />
+                )}
               </div>
 
               {/* Track Title + Artist + Add/Like */}
@@ -467,7 +586,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                       cursor: currentTrack.artistId && onSelectArtist ? 'pointer' : 'default',
                     }}
                   >
-                    {currentTrack.artist ?? 'Unknown Artist'}
+                    {currentTrack.artist ?? t('Unknown Artist')}
                   </div>
                 </div>
 
@@ -475,7 +594,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleStarSong(currentTrack)}
-                    title={isStarred ? 'Remove from Liked Songs' : 'Like song'}
+                    title={isStarred ? t('Remove from Liked Songs') : t('Like song')}
                     style={{
                       width: 30,
                       height: 30,
@@ -496,7 +615,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => onAddToPlaylist(currentTrack)}
-                      title="Add to playlist"
+                      title={t('Add to playlist')}
                       style={{
                         width: 26,
                         height: 26,
@@ -537,37 +656,78 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                    Lyrics preview
+                    {t('Lyrics preview')}
                   </span>
                   <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <Maximize2 size={12} /> Show lyrics
+                    <Maximize2 size={12} /> {t('Show lyrics')}
                   </span>
                 </div>
 
                 {lyricsLoading ? (
                   <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '6px 0' }}>
-                    Loading lyrics...
+                    {t('Loading lyrics...')}
                   </div>
-                ) : previewLines.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {previewLines.map((line, i) => (
-                      <div
-                        key={`${line.idx}-${i}`}
-                        style={{
-                          fontSize: 15,
-                          fontWeight: 700,
-                          lineHeight: 1.38,
-                          color: line.active
-                            ? '#ffffff'
-                            : i === 1
-                            ? 'rgba(255, 255, 255, 0.56)'
-                            : 'rgba(255, 255, 255, 0.34)',
-                          transition: 'color 0.2s ease',
-                        }}
-                      >
-                        {line.text}
-                      </div>
-                    ))}
+                ) : allPreviewLines.length > 0 ? (
+                  <div
+                    style={{
+                      position: 'relative',
+                      height: 118,
+                      overflow: 'hidden',
+                      maskImage:
+                        'linear-gradient(to bottom, black 0%, black 70%, transparent 100%)',
+                      WebkitMaskImage:
+                        'linear-gradient(to bottom, black 0%, black 70%, transparent 100%)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        transform: `translate3d(0, -${previewOffsetY}px, 0)`,
+                        transition: 'transform 0.52s cubic-bezier(0.22, 1, 0.36, 1)',
+                        willChange: 'transform',
+                      }}
+                    >
+                      {allPreviewLines.map((line, pos) => {
+                        const isActive =
+                          lyrics?.synced && activeLineIndex >= 0
+                            ? line.idx === activeLineIndex
+                            : pos === 0;
+                        const delta = activePreviewPos >= 0 ? pos - activePreviewPos : pos;
+                        const isPast = delta < 0;
+                        return (
+                          <div
+                            key={line.idx}
+                            ref={(el) => {
+                              previewLineRefs.current[line.idx] = el;
+                            }}
+                            style={{
+                              fontSize: 15,
+                              fontWeight: 700,
+                              lineHeight: 1.38,
+                              color: isActive
+                                ? '#ffffff'
+                                : delta === 1
+                                ? 'rgba(255, 255, 255, 0.58)'
+                                : 'rgba(255, 255, 255, 0.34)',
+                              opacity: isPast ? 0 : 1,
+                              filter:
+                                delta >= 2 ? 'blur(0.75px)' : 'blur(0px)',
+                              textShadow: isActive
+                                ? '0 2px 16px var(--accent-glow)'
+                                : '0 2px 16px rgba(0, 0, 0, 0)',
+                              transform: isActive ? 'scale(1.015)' : 'scale(1)',
+                              transformOrigin: 'left center',
+                              transition:
+                                'color 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease, filter 0.4s ease, transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), text-shadow 0.45s ease',
+                            }}
+                          >
+                            {line.text}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 ) : (
                   <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
@@ -624,15 +784,15 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                   >
                     {summaryLoading ? (
                       <>
-                        <Loader2 size={12} className="spin" /> Thinking...
+                        <Loader2 size={12} className="spin" /> {lang === 'ru' ? 'Анализ...' : 'Thinking...'}
                       </>
                     ) : songSummary ? (
                       <>
-                        <RotateCw size={11} /> Refresh
+                        <RotateCw size={11} /> {t('Refresh')}
                       </>
                     ) : (
                       <>
-                        <Sparkles size={11} /> Summarize
+                        <Sparkles size={11} /> {lang === 'ru' ? 'Разбор' : 'Summarize'}
                       </>
                     )}
                   </button>
@@ -708,12 +868,119 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                 ) : null}
               </div>
 
+              {/* Last.fm Track Insights */}
+              {lastfmTrack && (
+                <div
+                  style={{
+                    borderRadius: 12,
+                    padding: '12px 14px',
+                    background: 'rgba(255, 255, 255, 0.06)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <span
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 700,
+                        color: 'var(--text-primary)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <Radio size={14} color="#f87171" /> Last.fm
+                    </span>
+                    {lastfmTrack.url && (
+                      <a
+                        href={lastfmTrack.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          color: 'var(--text-secondary)',
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        Open <ExternalLink size={11} />
+                      </a>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 14, fontSize: 12, color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
+                    <span>
+                      <strong style={{ color: 'var(--text-primary)' }}>
+                        {lastfmTrack.listeners.toLocaleString()}
+                      </strong>{' '}
+                      listeners
+                    </span>
+                    <span>
+                      <strong style={{ color: 'var(--text-primary)' }}>
+                        {lastfmTrack.playcount.toLocaleString()}
+                      </strong>{' '}
+                      scrobbles
+                    </span>
+                    {typeof lastfmTrack.userplaycount === 'number' && (
+                      <span>
+                        <strong style={{ color: '#34d399' }}>
+                          {lastfmTrack.userplaycount.toLocaleString()}
+                        </strong>{' '}
+                        your plays
+                      </span>
+                    )}
+                  </div>
+
+                  {lastfmTrack.tags.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {lastfmTrack.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          style={{
+                            fontSize: 11,
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            background: 'rgba(213, 16, 7, 0.16)',
+                            color: '#fecaca',
+                          }}
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {lastfmTrack.summary && (
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
+                        lineHeight: 1.45,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 3,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {lastfmTrack.summary}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* More from Artist / Related Releases */}
               {relatedAlbums.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                      More from {currentTrack.artist ?? 'this artist'}
+                      {lang === 'ru'
+                        ? `Ещё от ${currentTrack.artist ?? 'исполнителя'}`
+                        : `More from ${currentTrack.artist ?? 'this artist'}`}
                     </span>
                     {currentTrack.artistId && onSelectArtist && (
                       <button
@@ -729,7 +996,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                           cursor: 'pointer',
                         }}
                       >
-                        Show all
+                        {lang === 'ru' ? 'Показать все' : 'Show all'}
                       </button>
                     )}
                   </div>
@@ -879,7 +1146,10 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                   </div>
                   {artistAlbums.length > 0 && (
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      {artistAlbums.length} {artistAlbums.length === 1 ? 'release' : 'releases'} in library
+                      {artistAlbums.length}{' '}
+                      {lang === 'ru'
+                        ? `${ruPlural(artistAlbums.length, 'релиз', 'релиза', 'релизов')} в медиатеке`
+                        : `${artistAlbums.length === 1 ? 'release' : 'releases'} in library`}
                     </div>
                   )}
                   {cleanBio && (
@@ -917,10 +1187,10 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                      Next in queue
+                      {lang === 'ru' ? 'Далее в очереди' : 'Next in queue'}
                     </span>
                     <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                      Open queue
+                      {lang === 'ru' ? 'Открыть очередь' : 'Open queue'}
                     </span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -968,7 +1238,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
           {queue.length > 0 && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 4px 6px' }}>
               <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                Playing &amp; Up Next
+                {lang === 'ru' ? 'Играет и далее' : 'Playing & Up Next'}
               </span>
               <button
                 onClick={clearQueue}
@@ -983,33 +1253,64 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                   gap: 4,
                 }}
               >
-                <Trash2 size={12} /> Clear
+                <Trash2 size={12} /> {t('Clear')}
               </button>
             </div>
           )}
 
           {queue.length === 0 ? (
             <div style={{ padding: '48px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Your playback queue is empty.
+              {lang === 'ru' ? 'Очередь воспроизведения пуста.' : 'Your playback queue is empty.'}
             </div>
           ) : (
             queue.map((song, idx) => {
               const active = idx === currentIndex;
+              const isDropTarget = dropQueueIdx === idx && dragQueueIdx !== null && dragQueueIdx !== idx;
               return (
                 <div
                   key={`${song.id}-q-${idx}`}
+                  draggable
+                  onDragStart={(e) => {
+                    setDragQueueIdx(idx);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dropQueueIdx !== idx) setDropQueueIdx(idx);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragQueueIdx !== null && dragQueueIdx !== idx) {
+                      moveInQueue(dragQueueIdx, idx);
+                    }
+                    setDragQueueIdx(null);
+                    setDropQueueIdx(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragQueueIdx(null);
+                    setDropQueueIdx(null);
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 10,
+                    gap: 8,
                     padding: '7px 8px',
                     borderRadius: 10,
                     background: active ? 'var(--accent-pill)' : 'transparent',
-                    border: active
+                    border: isDropTarget
+                      ? '1px dashed var(--accent-bright)'
+                      : active
                       ? '1px solid var(--accent-border)'
                       : '1px solid transparent',
+                    opacity: dragQueueIdx === idx ? 0.45 : 1,
                   }}
                 >
+                  <span
+                    title={t('Drag to reorder')}
+                    style={{ color: 'var(--text-muted)', cursor: 'grab', display: 'flex', flexShrink: 0 }}
+                  >
+                    <GripVertical size={14} />
+                  </span>
                   <div
                     onClick={() => playIndex(idx)}
                     style={{ width: 36, height: 36, flexShrink: 0, cursor: 'pointer' }}
@@ -1051,7 +1352,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                   </div>
                   <button
                     onClick={() => removeFromQueue(idx)}
-                    title="Remove from queue"
+                    title={t('Remove from queue')}
                     style={{
                       background: 'transparent',
                       border: 'none',
@@ -1071,15 +1372,17 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 20px' }}>
           {!currentTrack ? (
             <div style={{ padding: '48px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Play a track to view lyrics.
+              {lang === 'ru' ? 'Включите трек, чтобы увидеть текст.' : 'Play a track to view lyrics.'}
             </div>
           ) : lyricsLoading ? (
             <div style={{ padding: '48px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Fetching lyrics from Navidrome...
+              {lang === 'ru' ? 'Загрузка текста...' : 'Fetching lyrics from Navidrome...'}
             </div>
           ) : !lyrics || lyrics.line.length === 0 ? (
             <div style={{ padding: '48px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              No embedded or synced lyrics found for &ldquo;{currentTrack.title}&rdquo;.
+              {lang === 'ru'
+                ? `Текст не найден для «${currentTrack.title}».`
+                : `No embedded or synced lyrics found for “${currentTrack.title}”.`}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1087,7 +1390,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                 <div style={{ fontSize: 14, fontWeight: 600 }}>{currentTrack.title}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                   {currentTrack.artist}
-                  {lyrics.synced ? ' · Synced' : ''}
+                  {lyrics.synced ? ` · ${t('Synced')}` : ''}
                   {lyrics.source === 'lrclib' ? ' · LRCLIB' : lyrics.source === 'navidrome' ? ' · Navidrome' : ''}
                 </div>
               </div>

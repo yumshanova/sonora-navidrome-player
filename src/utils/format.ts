@@ -1,3 +1,6 @@
+import { ruPlural } from '../i18n';
+import type { AppLanguage } from '../types/subsonic';
+
 export function formatDuration(seconds?: number): string {
   if (!seconds || !Number.isFinite(seconds) || seconds < 0) return '0:00';
   const total = Math.floor(seconds);
@@ -10,10 +13,21 @@ export function formatDuration(seconds?: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-export function formatAlbumMeta(songCount?: number, duration?: number, year?: number): string {
+export function formatAlbumMeta(
+  songCount?: number,
+  duration?: number,
+  year?: number,
+  lang: AppLanguage = 'en'
+): string {
   const parts: string[] = [];
   if (year) parts.push(String(year));
-  if (songCount) parts.push(`${songCount} ${songCount === 1 ? 'track' : 'tracks'}`);
+  if (songCount) {
+    parts.push(
+      lang === 'ru'
+        ? `${songCount} ${ruPlural(songCount, 'трек', 'трека', 'треков')}`
+        : `${songCount} ${songCount === 1 ? 'track' : 'tracks'}`
+    );
+  }
   if (duration) parts.push(formatDuration(duration));
   return parts.join(' · ');
 }

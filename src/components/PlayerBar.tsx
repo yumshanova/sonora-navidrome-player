@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Heart,
   ListMusic,
@@ -7,6 +7,7 @@ import {
   MessageSquareQuote,
   PanelRight,
   Pause,
+  PictureInPicture2,
   Play,
   Repeat,
   Repeat1,
@@ -14,12 +15,14 @@ import {
   SkipBack,
   SkipForward,
   Sliders,
+  Timer,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
-import { useIsMobile } from '../hooks/useIsMobile';
+import { isDesktopApp, useIsMobile } from '../hooks/useIsMobile';
+import { useI18n } from '../i18n';
 import { formatAudioBadge, formatDuration } from '../utils/format';
 import { CoverArt } from './CoverArt';
 import type { DrawerTab } from './RightDrawer';
@@ -32,6 +35,7 @@ interface PlayerBarProps {
   onToggleDrawer: (tab: DrawerTab) => void;
   onOpenFullscreenLyrics: () => void;
   onToggleEqualizer: () => void;
+  onToggleMiniMode?: () => void;
   onAlbumClick: (albumId: string) => void;
   onArtistClick: (artistId: string) => void;
 }
@@ -44,6 +48,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onToggleDrawer,
   onOpenFullscreenLyrics,
   onToggleEqualizer,
+  onToggleMiniMode,
   onAlbumClick,
   onArtistClick,
 }) => {
@@ -58,6 +63,11 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     muted,
     shuffle,
     repeat,
+    playbackRate,
+    sleepRemainingSec,
+    sleepTimerEndOfTrack,
+    loopA,
+    loopB,
     equalizer,
     togglePlay,
     next,
@@ -67,11 +77,37 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     toggleMute,
     toggleShuffle,
     cycleRepeat,
+    setPlaybackRate,
+    setSleepTimer,
+    setLoopA,
+    setLoopB,
+    clearABLoop,
     toggleStarSong,
     starredOverrides,
   } = usePlayer();
 
   const isMobile = useIsMobile();
+  const { lang, t } = useI18n();
+  const desktop = isDesktopApp();
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsAnchorRef = useRef<HTMLDivElement | null>(null);
+  const hasActiveTools =
+    sleepRemainingSec !== null ||
+    sleepTimerEndOfTrack ||
+    Math.abs(playbackRate - 1) > 0.01 ||
+    loopA !== null ||
+    loopB !== null;
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const close = (e: MouseEvent) => {
+      if (toolsAnchorRef.current && !toolsAnchorRef.current.contains(e.target as Node)) {
+        setToolsOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [toolsOpen]);
   const effectiveDuration = duration || currentTrack?.duration || 0;
   const progressPct = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
   const isStarred = currentTrack
@@ -243,14 +279,21 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       {/* Left: Track info */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
         {currentTrack ? (
-          <>
+          <div
+            key={currentTrack.id}
+            className="track-swap"
+            style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 }}
+          >
             <div
               onClick={() => currentTrack.albumId && onAlbumClick(currentTrack.albumId)}
+              className="sonora-btn"
               style={{
                 width: 54,
                 height: 54,
                 flexShrink: 0,
                 cursor: currentTrack.albumId ? 'pointer' : 'default',
+                boxShadow: isPlaying ? '0 6px 20px var(--accent-soft)' : 'none',
+                borderRadius: 8,
               }}
             >
               <CoverArt
@@ -309,8 +352,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               )}
             </div>
             <button
+              key={`star-${currentTrack.id}-${isStarred ? 1 : 0}`}
               onClick={() => toggleStarSong(currentTrack)}
-              title={isStarred ? 'Unfavorite' : 'Favorite'}
+              title={isStarred ? t('Remove from Favorites') : t('Favorite')}
+              className={isStarred ? 'heart-pop sonora-btn' : 'sonora-btn'}
               style={{
                 background: 'transparent',
                 border: 'none',
@@ -322,10 +367,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             >
               <Heart size={17} fill={isStarred ? 'currentColor' : 'none'} />
             </button>
-          </>
+          </div>
         ) : (
           <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-            Select any album or track to start listening
+            {lang === 'ru' ? 'Выберите альбом или трек для воспроизведения' : 'Select any album or track to start listening'}
           </div>
         )}
       </div>
@@ -335,7 +380,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <button
             onClick={toggleShuffle}
-            title="Shuffle"
+            title={t('Shuffle')}
             style={transportIconStyle(shuffle ? 'var(--accent-cyan)' : 'var(--text-muted)')}
           >
             <Shuffle size={16} />
@@ -344,17 +389,17 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             onClick={prev}
             disabled={!currentTrack}
-            title="Previous Track"
+            title={t('Previous')}
             style={transportIconStyle(currentTrack ? 'var(--text-primary)' : 'var(--text-muted)')}
           >
             <SkipBack size={19} fill="currentColor" />
           </button>
 
           <button
-            className="sonora-btn"
+            className={isPlaying ? 'sonora-btn play-btn-playing' : 'sonora-btn'}
             onClick={togglePlay}
             disabled={!currentTrack}
-            title={isPlaying ? 'Pause' : 'Play'}
+            title={isPlaying ? t('Pause') : t('Play')}
             style={{
               width: 40,
               height: 40,
@@ -383,7 +428,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             onClick={next}
             disabled={!currentTrack}
-            title="Next Track"
+            title={t('Next')}
             style={transportIconStyle(currentTrack ? 'var(--text-primary)' : 'var(--text-muted)')}
           >
             <SkipForward size={19} fill="currentColor" />
@@ -452,7 +497,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
         <button
           onClick={() => onToggleDrawer('nowPlaying')}
-          title="Now Playing View"
+          title={t('Now Playing View')}
           style={{
             height: 32,
             width: 32,
@@ -474,7 +519,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
         <button
           onClick={() => onToggleDrawer('lyrics')}
-          title="Lyrics"
+          title={t('Lyrics')}
           style={{
             height: 32,
             padding: '0 10px',
@@ -494,12 +539,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           }}
         >
           <MessageSquareQuote size={15} />
-          Lyrics
+          {t('Lyrics')}
         </button>
 
         <button
           onClick={onOpenFullscreenLyrics}
-          title="Fullscreen Lyrics (L)"
+          title={t('Fullscreen Lyrics (L)')}
           style={{
             height: 32,
             width: 32,
@@ -517,9 +562,234 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <Maximize2 size={14} />
         </button>
 
+        {desktop && onToggleMiniMode && (
+          <button
+            onClick={onToggleMiniMode}
+            title={t('Mini Player Mode')}
+            style={{
+              height: 32,
+              width: 32,
+              borderRadius: 8,
+              border: '1px solid var(--border-subtle)',
+              background: 'transparent',
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <PictureInPicture2 size={14} />
+          </button>
+        )}
+
+        <div ref={toolsAnchorRef} style={{ position: 'relative' }}>
+          <button
+            onClick={() => setToolsOpen((v) => !v)}
+            title={t('Sleep Timer, Speed & A-B Loop')}
+            style={{
+              height: 32,
+              padding: hasActiveTools ? '0 9px' : '0 8px',
+              borderRadius: 8,
+              border: '1px solid',
+              borderColor:
+                toolsOpen || hasActiveTools ? 'var(--accent-border)' : 'var(--border-subtle)',
+              background: toolsOpen || hasActiveTools ? 'var(--accent-pill)' : 'transparent',
+              color: toolsOpen || hasActiveTools ? 'var(--accent-cyan)' : 'var(--text-secondary)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+              fontSize: 11,
+              fontWeight: 600,
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            <Timer size={14} />
+            {sleepRemainingSec !== null ? (
+              <span>{formatDuration(sleepRemainingSec)}</span>
+            ) : sleepTimerEndOfTrack ? (
+              <span>{lang === 'ru' ? 'Конец' : 'End'}</span>
+            ) : Math.abs(playbackRate - 1) > 0.01 ? (
+              <span>{playbackRate}x</span>
+            ) : null}
+          </button>
+
+          {toolsOpen && (
+            <div
+              className="popover-enter"
+              style={{
+                position: 'absolute',
+                bottom: 42,
+                right: 0,
+                width: 280,
+                padding: 14,
+                borderRadius: 14,
+                background: 'rgba(13, 17, 27, 0.98)',
+                border: '1px solid rgba(255,255,255,0.14)',
+                boxShadow: '0 20px 50px rgba(0, 0, 0, 0.65)',
+                zIndex: 80,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+                backdropFilter: 'blur(18px)',
+              }}
+            >
+              {/* Sleep Timer */}
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>{t('Sleep Timer')}</span>
+                  <span style={{ fontSize: 11, color: 'var(--accent-bright)', fontVariantNumeric: 'tabular-nums' }}>
+                    {sleepRemainingSec !== null
+                      ? formatDuration(sleepRemainingSec)
+                      : sleepTimerEndOfTrack
+                      ? t('End of track')
+                      : t('Off')}
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+                  {[
+                    { label: t('Off'), val: null as number | 'end_of_track' | null },
+                    { label: lang === 'ru' ? '15м' : '15m', val: 15 },
+                    { label: lang === 'ru' ? '30м' : '30m', val: 30 },
+                    { label: lang === 'ru' ? '45м' : '45m', val: 45 },
+                    { label: lang === 'ru' ? '60м' : '60m', val: 60 },
+                    { label: t('End Track'), val: 'end_of_track' as const },
+                  ].map((opt) => {
+                    const active =
+                      opt.val === null
+                        ? sleepRemainingSec === null && !sleepTimerEndOfTrack
+                        : opt.val === 'end_of_track'
+                        ? sleepTimerEndOfTrack
+                        : sleepRemainingSec !== null &&
+                          !sleepTimerEndOfTrack &&
+                          Math.ceil(sleepRemainingSec / 60) === opt.val;
+                    return (
+                      <button
+                        key={opt.label}
+                        onClick={() => setSleepTimer(opt.val)}
+                        style={{
+                          height: 28,
+                          borderRadius: 7,
+                          border: '1px solid',
+                          borderColor: active ? 'var(--accent-border)' : 'var(--border-subtle)',
+                          background: active ? 'var(--accent-pill)' : 'rgba(255,255,255,0.03)',
+                          color: active ? '#fff' : 'var(--text-secondary)',
+                          fontSize: 11,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Playback Speed */}
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>{t('Playback Speed')}</span>
+                  <span style={{ fontSize: 11, color: 'var(--accent-bright)' }}>{playbackRate}x</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4 }}>
+                  {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => {
+                    const active = Math.abs(playbackRate - spd) < 0.01;
+                    return (
+                      <button
+                        key={spd}
+                        onClick={() => setPlaybackRate(spd)}
+                        style={{
+                          height: 27,
+                          borderRadius: 7,
+                          border: '1px solid',
+                          borderColor: active ? 'var(--accent-border)' : 'var(--border-subtle)',
+                          background: active ? 'var(--accent-pill)' : 'rgba(255,255,255,0.03)',
+                          color: active ? '#fff' : 'var(--text-secondary)',
+                          fontSize: 11,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {spd}x
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* A-B Loop */}
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>{t('A-B Section Loop')}</span>
+                  {(loopA !== null || loopB !== null) && (
+                    <span style={{ fontSize: 11, color: 'var(--accent-bright)', fontVariantNumeric: 'tabular-nums' }}>
+                      {loopA !== null ? formatDuration(loopA) : '--'} →{' '}
+                      {loopB !== null ? formatDuration(loopB) : '--'}
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                  <button
+                    disabled={!currentTrack}
+                    onClick={() => setLoopA(currentTime)}
+                    style={{
+                      height: 28,
+                      borderRadius: 7,
+                      border: '1px solid',
+                      borderColor: loopA !== null ? 'var(--accent-border)' : 'var(--border-subtle)',
+                      background: loopA !== null ? 'var(--accent-pill)' : 'rgba(255,255,255,0.03)',
+                      color: loopA !== null ? '#fff' : 'var(--text-secondary)',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      cursor: currentTrack ? 'pointer' : 'not-allowed',
+                    }}
+                  >
+                    {loopA !== null ? `A ${formatDuration(loopA)}` : t('Set A')}
+                  </button>
+                  <button
+                    disabled={!currentTrack}
+                    onClick={() => setLoopB(currentTime)}
+                    style={{
+                      height: 28,
+                      borderRadius: 7,
+                      border: '1px solid',
+                      borderColor: loopB !== null ? 'var(--accent-border)' : 'var(--border-subtle)',
+                      background: loopB !== null ? 'var(--accent-pill)' : 'rgba(255,255,255,0.03)',
+                      color: loopB !== null ? '#fff' : 'var(--text-secondary)',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      cursor: currentTrack ? 'pointer' : 'not-allowed',
+                    }}
+                  >
+                    {loopB !== null ? `B ${formatDuration(loopB)}` : t('Set B')}
+                  </button>
+                  <button
+                    disabled={loopA === null && loopB === null}
+                    onClick={clearABLoop}
+                    style={{
+                      height: 28,
+                      borderRadius: 7,
+                      border: '1px solid var(--border-subtle)',
+                      background: 'rgba(255,255,255,0.03)',
+                      color: 'var(--text-muted)',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      cursor: loopA === null && loopB === null ? 'default' : 'pointer',
+                    }}
+                  >
+                    {t('Clear')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
         <button
           onClick={onToggleEqualizer}
-          title="Equalizer (E)"
+          title={t('Equalizer (E)')}
           style={{
             height: 32,
             padding: '0 10px',
@@ -545,12 +815,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           }}
         >
           <Sliders size={14} />
-          EQ
+          {t('EQ')}
         </button>
 
         <button
           onClick={() => onToggleDrawer('queue')}
-          title="Queue"
+          title={t('Queue')}
           style={{
             height: 32,
             padding: '0 10px',
@@ -570,13 +840,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           }}
         >
           <ListMusic size={15} />
-          Queue
+          {t('Queue')}
         </button>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 4 }}>
           <button
             onClick={toggleMute}
-            title={muted ? 'Unmute' : 'Mute'}
+            title={muted ? t('Unmute') : t('Mute')}
             style={transportIconStyle('var(--text-secondary)')}
           >
             {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}

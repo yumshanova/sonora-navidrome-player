@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
+import { useI18n } from '../i18n';
 import type { SubsonicAlbumID3 } from '../types/subsonic';
 import { AlbumGrid } from './AlbumGrid';
 
@@ -32,6 +33,7 @@ export const AlbumsBrowseView: React.FC<AlbumsBrowseViewProps> = ({
   client,
   onSelectAlbum,
 }) => {
+  const { t } = useI18n();
   const { playQueue } = usePlayer();
   const [sortType, setSortType] = useState<AlbumSortType>('alphabeticalByName');
   const [albums, setAlbums] = useState<SubsonicAlbumID3[]>([]);
@@ -81,9 +83,9 @@ export const AlbumsBrowseView: React.FC<AlbumsBrowseViewProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>Albums</h1>
+          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>{t('Albums')}</h1>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-            {SORT_LABELS[sortType]}
+            {t(SORT_LABELS[sortType])}
           </p>
         </div>
 
@@ -104,14 +106,14 @@ export const AlbumsBrowseView: React.FC<AlbumsBrowseViewProps> = ({
         >
           {Object.entries(SORT_LABELS).map(([key, label]) => (
             <option key={key} value={key}>
-              {label}
+              {t(label)}
             </option>
           ))}
         </select>
       </div>
 
       {loading ? (
-        <div style={{ padding: 32, color: 'var(--text-muted)' }}>Loading albums...</div>
+        <div style={{ padding: 32, color: 'var(--text-muted)' }}>{t('Loading albums...')}</div>
       ) : (
         <>
           <AlbumGrid
@@ -137,7 +139,7 @@ export const AlbumsBrowseView: React.FC<AlbumsBrowseViewProps> = ({
                   cursor: loadingMore ? 'not-allowed' : 'pointer',
                 }}
               >
-                {loadingMore ? 'Loading...' : 'Load More Albums'}
+                {loadingMore ? t('Loading...') : t('Load More Albums')}
               </button>
             </div>
           )}

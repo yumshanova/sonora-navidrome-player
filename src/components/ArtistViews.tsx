@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronUp, Mic2, Play, Search, Shuffle } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, Mic2, Play, Radio, Search, Shuffle } from 'lucide-react';
+import { lastfmGetArtistInfo, type LastfmArtistStats } from '../api/lastfm';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
+import { ruPlural, useI18n } from '../i18n';
 import type {
   SubsonicAlbumID3,
   SubsonicArtistID3,
@@ -52,6 +54,7 @@ interface ArtistsViewProps {
 }
 
 export const ArtistsView: React.FC<ArtistsViewProps> = ({ client, onSelectArtist }) => {
+  const { lang, t } = useI18n();
   const [artists, setArtists] = useState<SubsonicArtistID3[]>([]);
   const [filter, setFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -74,16 +77,19 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ client, onSelectArtist
   }, [artists, filter]);
 
   if (loading) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>Loading artists...</div>;
+    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>{t('Loading artists...')}</div>;
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>Artists</h1>
+          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>{t('Artists')}</h1>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-            {artists.length} artists in library
+            {artists.length}{' '}
+            {lang === 'ru'
+              ? `${ruPlural(artists.length, 'исполнитель', 'исполнителя', 'исполнителей')} в медиатеке`
+              : 'artists in library'}
           </p>
         </div>
 
@@ -105,7 +111,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ client, onSelectArtist
             type="text"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter artists..."
+            placeholder={t('Filter artists...')}
             style={{
               flex: 1,
               background: 'transparent',
@@ -125,12 +131,13 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ client, onSelectArtist
           gap: 14,
         }}
       >
-        {filtered.map((artist) => (
+        {filtered.map((artist, idx) => (
           <div
             key={artist.id}
-            className="hover-card"
+            className="hover-card stagger-card"
             onClick={() => onSelectArtist(artist.id)}
             style={{
+              '--stagger': idx,
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-subtle)',
               borderRadius: 14,
@@ -141,7 +148,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ client, onSelectArtist
               alignItems: 'center',
               textAlign: 'center',
               gap: 10,
-            }}
+            } as React.CSSProperties}
           >
             <div style={{ width: 96, height: 96 }}>
               {artist.coverArt || artist.artistImageUrl ? (
@@ -182,7 +189,12 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ client, onSelectArtist
                 {artist.name}
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                {artist.albumCount ?? 0} {artist.albumCount === 1 ? 'album' : 'albums'}
+                {artist.albumCount ?? 0}{' '}
+                {lang === 'ru'
+                  ? ruPlural(artist.albumCount ?? 0, 'альбом', 'альбома', 'альбомов')
+                  : artist.albumCount === 1
+                  ? 'album'
+                  : 'albums'}
               </div>
             </div>
           </div>
@@ -195,18 +207,21 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ client, onSelectArtist
 interface ArtistDetailViewProps {
   artistId: string;
   client: SubsonicClient;
+  lastfmApiKey?: string;
   onBack: () => void;
   onSelectAlbum: (albumId: string) => void;
-  onAddToPlaylist: (song: SubsonicSong) => void;
+  onAddToPlaylist: (song: SubsonicSong | SubsonicSong[]) => void;
 }
 
 export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
   artistId,
   client,
+  lastfmApiKey,
   onBack,
   onSelectAlbum,
   onAddToPlaylist,
 }) => {
+  const { lang, t } = useI18n();
   const { playQueue } = usePlayer();
   const [artist, setArtist] = useState<SubsonicArtistID3 | null>(null);
   const [albums, setAlbums] = useState<SubsonicAlbumID3[]>([]);
@@ -215,6 +230,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
   const [discographyTab, setDiscographyTab] = useState<DiscographyTab>('popular');
   const [showAllDiscography, setShowAllDiscography] = useState(false);
   const [info, setInfo] = useState<SubsonicArtistInfo | null>(null);
+  const [lastfmStats, setLastfmStats] = useState<LastfmArtistStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [popularLoading, setPopularLoading] = useState(false);
 
@@ -229,6 +245,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
     setAlbums([]);
     setPopularSongs([]);
     setInfo(null);
+    setLastfmStats(null);
 
     // Fetch slow external metadata (Last.fm/Spotify bio & art) without blocking page render
     client
@@ -309,6 +326,20 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
     };
   }, [client, artistId]);
 
+  useEffect(() => {
+    if (!lastfmApiKey?.trim() || !artist?.name) {
+      setLastfmStats(null);
+      return;
+    }
+    let cancelled = false;
+    lastfmGetArtistInfo(lastfmApiKey, artist.name).then((res) => {
+      if (!cancelled) setLastfmStats(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [lastfmApiKey, artist?.name]);
+
   const handleQuickPlayAlbum = async (albumId: string) => {
     const res = await client.getAlbum(albumId);
     if (res.songs.length > 0) playQueue(res.songs, 0);
@@ -349,14 +380,15 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
   }, [albums, discographyTab]);
 
   if (loading) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>Loading artist...</div>;
+    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>{lang === 'ru' ? 'Загрузка исполнителя...' : 'Loading artist...'}</div>;
   }
 
   if (!artist) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>Artist not found.</div>;
+    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>{lang === 'ru' ? 'Исполнитель не найден.' : 'Artist not found.'}</div>;
   }
 
-  const cleanBio = info?.biography?.replace(/<a[^>]*>.*?<\/a>/gi, '').trim();
+  const cleanBio =
+    info?.biography?.replace(/<a[^>]*>.*?<\/a>/gi, '').trim() || lastfmStats?.summary;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -375,7 +407,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           padding: 0,
         }}
       >
-        <ArrowLeft size={16} /> Back
+        <ArrowLeft size={16} /> {lang === 'ru' ? 'Назад' : 'Back'}
       </button>
 
       <div style={{ display: 'flex', gap: 22, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -393,12 +425,72 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
         </div>
         <div style={{ flex: 1, minWidth: 240 }}>
           <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--accent-cyan)' }}>
-            Artist
+            {lang === 'ru' ? 'Исполнитель' : 'Artist'}
           </div>
           <h1 style={{ margin: '4px 0 8px', fontSize: 30, fontWeight: 700 }}>{artist.name}</h1>
-          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-            {albums.length} {albums.length === 1 ? 'album' : 'albums'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13, color: 'var(--text-secondary)' }}>
+            <span>
+              {albums.length}{' '}
+              {lang === 'ru'
+                ? ruPlural(albums.length, 'альбом', 'альбома', 'альбомов')
+                : albums.length === 1
+                ? 'album'
+                : 'albums'}
+            </span>
+            {lastfmStats && (
+              <>
+                <span>·</span>
+                <span>
+                  {lastfmStats.listeners.toLocaleString()}{' '}
+                  {lang === 'ru' ? 'слушателей на Last.fm' : 'Last.fm listeners'}
+                </span>
+                <span>·</span>
+                <span>
+                  {lastfmStats.playcount.toLocaleString()}{' '}
+                  {lang === 'ru' ? 'скробблов' : 'scrobbles'}
+                </span>
+              </>
+            )}
+            {(lastfmStats?.url || info?.lastFmUrl) && (
+              <a
+                href={lastfmStats?.url || info?.lastFmUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                  background: 'rgba(213, 16, 7, 0.16)',
+                  color: '#fecaca',
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  textDecoration: 'none',
+                }}
+              >
+                <Radio size={11} /> Last.fm <ExternalLink size={10} />
+              </a>
+            )}
           </div>
+          {lastfmStats && lastfmStats.tags.length > 0 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+              {lastfmStats.tags.map((tag) => (
+                <span
+                  key={tag}
+                  style={{
+                    fontSize: 11,
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: 'rgba(255, 255, 255, 0.08)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
           {cleanBio && (
             <p
               style={{
@@ -422,7 +514,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
       {(popularSongs.length > 0 || popularLoading) && (
         <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Popular Songs</h2>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{lang === 'ru' ? 'Популярные треки' : 'Popular Songs'}</h2>
             {popularSongs.length > 0 && <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <button
                 className="sonora-btn"
@@ -442,7 +534,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
                   gap: 6,
                 }}
               >
-                <Play size={14} fill="currentColor" /> Play
+                <Play size={14} fill="currentColor" /> {t('Play')}
               </button>
               <button
                 className="sonora-btn"
@@ -464,7 +556,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
                   gap: 6,
                 }}
               >
-                <Shuffle size={13} /> Shuffle
+                <Shuffle size={13} /> {t('Shuffle')}
               </button>
               {popularSongs.length > 5 && (
                 <button
@@ -486,11 +578,11 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
                 >
                   {showAllPopular ? (
                     <>
-                      Show less <ChevronUp size={14} />
+                      {lang === 'ru' ? 'Скрыть' : 'Show less'} <ChevronUp size={14} />
                     </>
                   ) : (
                     <>
-                      More <ChevronDown size={14} />
+                      {lang === 'ru' ? 'Ещё' : 'More'} <ChevronDown size={14} />
                     </>
                   )}
                 </button>
@@ -500,7 +592,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
 
           {popularSongs.length === 0 && popularLoading ? (
             <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '6px 0' }}>
-              Loading popular songs...
+              {lang === 'ru' ? 'Загрузка популярных треков...' : 'Loading popular songs...'}
             </div>
           ) : (
           <TrackList
@@ -533,11 +625,11 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
             >
               {showAllPopular ? (
                 <>
-                  Show less <ChevronUp size={14} />
+                  {lang === 'ru' ? 'Скрыть' : 'Show less'} <ChevronUp size={14} />
                 </>
               ) : (
                 <>
-                  More ({popularSongs.length - 5}) <ChevronDown size={14} />
+                  {lang === 'ru' ? 'Ещё' : 'More'} ({popularSongs.length - 5}) <ChevronDown size={14} />
                 </>
               )}
             </button>
@@ -549,7 +641,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
       <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em' }}>
-            Discography
+            {lang === 'ru' ? 'Дискография' : 'Discography'}
           </h2>
           {discographyItems.length > 6 && (
             <button
@@ -565,7 +657,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
                 cursor: 'pointer',
               }}
             >
-              {showAllDiscography ? 'Show less' : 'Show all'}
+              {showAllDiscography ? (lang === 'ru' ? 'Скрыть' : 'Show less') : (lang === 'ru' ? 'Показать все' : 'Show all')}
             </button>
           )}
         </div>
@@ -574,10 +666,10 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {(
             [
-              { id: 'popular', label: 'Popular releases' },
-              { id: 'albums', label: 'Albums' },
-              { id: 'singles', label: 'Singles and EPs' },
-              { id: 'compilations', label: 'Compilations' },
+              { id: 'popular', label: lang === 'ru' ? 'Популярные релизы' : 'Popular releases' },
+              { id: 'albums', label: t('Albums') },
+              { id: 'singles', label: lang === 'ru' ? 'Синглы и EP' : 'Singles and EPs' },
+              { id: 'compilations', label: lang === 'ru' ? 'Сборники' : 'Compilations' },
             ] as Array<{ id: DiscographyTab; label: string }>
           ).map((tab) => {
             const active = discographyTab === tab.id;
@@ -610,7 +702,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
 
         {discographyItems.length === 0 ? (
           <div style={{ padding: '20px 0', color: 'var(--text-muted)', fontSize: 13 }}>
-            No releases found in this category.
+            {lang === 'ru' ? 'В этой категории нет релизов.' : 'No releases found in this category.'}
           </div>
         ) : (
           <div
@@ -623,10 +715,20 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           >
             {(showAllDiscography ? discographyItems : discographyItems.slice(0, 6)).map(
               ({ album, kind, isLatest }) => {
+                const localizedKind =
+                  lang === 'ru'
+                    ? kind === 'Album'
+                      ? 'Альбом'
+                      : kind === 'Single'
+                      ? 'Сингл'
+                      : kind === 'Compilation'
+                      ? 'Сборник'
+                      : 'EP'
+                    : kind;
                 const subtitle =
                   discographyTab === 'popular' && isLatest
-                    ? `Latest Release • ${kind}`
-                    : `${album.year ? `${album.year} • ` : ''}${kind}`;
+                    ? `${lang === 'ru' ? 'Последний релиз' : 'Latest Release'} • ${localizedKind}`
+                    : `${album.year ? `${album.year} • ` : ''}${localizedKind}`;
 
                 return (
                   <div

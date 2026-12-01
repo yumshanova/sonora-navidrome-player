@@ -1,11 +1,22 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Heart, ListPlus, Play, Shuffle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Film, Heart, ListPlus, Play, Shuffle, Trash2 } from 'lucide-react';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { useI18n } from '../i18n';
 import type { SubsonicAlbumID3, SubsonicItemDate, SubsonicSong } from '../types/subsonic';
 import { formatAlbumMeta } from '../utils/format';
+import {
+  isAnimatedImageEntry,
+  isHlsVideoEntry,
+  removeTrackVideo,
+  resolveOrDiscoverAlbumCover,
+  saveVideoFile,
+  VIDEO_UPDATED_EVENT,
+  type TrackVideoEntry,
+} from '../utils/videoStore';
 import { CoverArt } from './CoverArt';
+import { HlsVideo } from './HlsVideo';
 import { TrackList } from './TrackList';
 
 function formatAlbumReleaseDate(date?: SubsonicItemDate, fallbackYear?: number): string | null {
@@ -39,10 +50,11 @@ export const AlbumGrid: React.FC<AlbumGridProps> = ({
   onSelectAlbum,
   onQuickPlayAlbum,
 }) => {
+  const { t } = useI18n();
   if (albums.length === 0) {
     return (
       <div style={{ padding: '24px 0', color: 'var(--text-muted)', fontSize: 13 }}>
-        No albums to display.
+        {t('No albums to display.')}
       </div>
     );
   }
@@ -55,12 +67,13 @@ export const AlbumGrid: React.FC<AlbumGridProps> = ({
         gap: 14,
       }}
     >
-      {albums.map((album) => (
+      {albums.map((album, idx) => (
         <div
           key={album.id}
-          className="album-card"
+          className="album-card stagger-card"
           onClick={() => onSelectAlbum(album.id)}
           style={{
+            '--stagger': idx,
             background: 'var(--bg-surface)',
             border: '1px solid var(--border-subtle)',
             borderRadius: 14,
@@ -69,7 +82,7 @@ export const AlbumGrid: React.FC<AlbumGridProps> = ({
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
-          }}
+          } as React.CSSProperties}
         >
           <div
             className="album-cover-wrap"
@@ -154,7 +167,7 @@ interface AlbumDetailViewProps {
   client: SubsonicClient;
   onBack: () => void;
   onArtistClick: (artistId: string) => void;
-  onAddToPlaylist: (song: SubsonicSong) => void;
+  onAddToPlaylist: (song: SubsonicSong | SubsonicSong[]) => void;
 }
 
 export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
@@ -165,11 +178,59 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
   onAddToPlaylist,
 }) => {
   const isMobile = useIsMobile();
+  const { lang, t } = useI18n();
   const { playQueue, addToQueue } = usePlayer();
   const [album, setAlbum] = useState<SubsonicAlbumID3 | null>(null);
   const [songs, setSongs] = useState<SubsonicSong[]>([]);
   const [loading, setLoading] = useState(true);
   const [starred, setStarred] = useState(false);
+  const [animEntry, setAnimEntry] = useState<TrackVideoEntry | null>(null);
+  const [animSrc, setAnimSrc] = useState<string | null>(null);
+  const [coverDragOver, setCoverDragOver] = useState(false);
+  const animInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let objUrl: string | null = null;
+    const samplePath = songs[0]?.path;
+
+    const loadAnimCover = () => {
+      resolveOrDiscoverAlbumCover(albumId, samplePath)
+        .then((entry) => {
+          if (!active) return;
+          setAnimEntry(entry);
+          if (objUrl) {
+            URL.revokeObjectURL(objUrl);
+            objUrl = null;
+          }
+          if (entry?.blob) {
+            objUrl = URL.createObjectURL(entry.blob);
+            setAnimSrc(objUrl);
+          } else {
+            setAnimSrc(entry?.url ?? null);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setAnimEntry(null);
+            setAnimSrc(null);
+          }
+        });
+    };
+
+    loadAnimCover();
+    window.addEventListener(VIDEO_UPDATED_EVENT, loadAnimCover);
+    return () => {
+      active = false;
+      window.removeEventListener(VIDEO_UPDATED_EVENT, loadAnimCover);
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    };
+  }, [albumId, songs]);
+
+  const handleAttachAlbumCover = async (file: File | undefined) => {
+    if (!file) return;
+    await saveVideoFile('album', albumId, file, 'cover');
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -204,11 +265,11 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
   };
 
   if (loading) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>Loading album...</div>;
+    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>{lang === 'ru' ? 'Загрузка альбома...' : 'Loading album...'}</div>;
   }
 
   if (!album) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>Album not found.</div>;
+    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>{lang === 'ru' ? 'Альбом не найден.' : 'Album not found.'}</div>;
   }
 
   const displayYear =
@@ -248,7 +309,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
           padding: 0,
         }}
       >
-        <ArrowLeft size={16} /> Back
+        <ArrowLeft size={16} /> {lang === 'ru' ? 'Назад' : 'Back'}
       </button>
 
       <div
@@ -261,26 +322,74 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
         }}
       >
         <div
+          onDragOver={(e) => {
+            if (Array.from(e.dataTransfer.types).includes('Files')) {
+              e.preventDefault();
+              setCoverDragOver(true);
+            }
+          }}
+          onDragLeave={() => setCoverDragOver(false)}
+          onDrop={(e) => {
+            setCoverDragOver(false);
+            const file = Array.from(e.dataTransfer.files ?? []).find(
+              (f) =>
+                f.type.startsWith('video/') ||
+                f.type.startsWith('image/') ||
+                f.type.includes('mpegurl') ||
+                /\.(mp4|webm|mov|m4v|m3u8|gif|webp|apng)$/i.test(f.name)
+            );
+            if (file) {
+              e.preventDefault();
+              void handleAttachAlbumCover(file);
+            }
+          }}
           style={{
+            position: 'relative',
             width: isMobile ? 204 : 200,
             height: isMobile ? 204 : 200,
             flexShrink: 0,
             alignSelf: isMobile ? 'center' : undefined,
             boxShadow: isMobile ? '0 18px 44px rgba(0, 0, 0, 0.55)' : undefined,
             borderRadius: 14,
+            overflow: 'hidden',
+            outline: coverDragOver ? '2px dashed var(--accent-bright)' : 'none',
           }}
         >
-          <CoverArt
-            src={client.getCoverArtUrl(album.coverArt, 500)}
-            alt={album.name}
-            className="w-full h-full"
-            rounded="14px"
+          <input
+            ref={animInputRef}
+            type="file"
+            accept="video/mp4,video/webm,video/quicktime,application/vnd.apple.mpegurl,application/x-mpegurl,image/gif,image/webp,.mp4,.webm,.mov,.m4v,.m3u8,.gif,.webp"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void handleAttachAlbumCover(f);
+            }}
           />
+          {animEntry && animSrc ? (
+            <HlsVideo
+              src={animSrc}
+              isHls={isHlsVideoEntry(animEntry)}
+              isImage={isAnimatedImageEntry(animEntry)}
+              alt={album.name}
+              autoPlay
+              loop
+              className="w-full h-full"
+              style={{ objectFit: 'cover', display: 'block', borderRadius: 14 }}
+            />
+          ) : (
+            <CoverArt
+              src={client.getCoverArtUrl(album.coverArt, 500)}
+              alt={album.name}
+              className="w-full h-full"
+              rounded="14px"
+            />
+          )}
         </div>
         <div style={{ flex: 1, minWidth: 220 }}>
           {!isMobile && (
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--accent-cyan)' }}>
-              Album {album.genre ? `· ${album.genre}` : ''}
+              {lang === 'ru' ? 'Альбом' : 'Album'} {album.genre ? `· ${album.genre}` : ''}
             </div>
           )}
           <h1
@@ -305,7 +414,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
               {album.artist ?? 'Various Artists'}
             </span>
             <span>·</span>
-            <span>{formatAlbumMeta(album.songCount ?? songs.length, album.duration, displayYear)}</span>
+            <span>{formatAlbumMeta(album.songCount ?? songs.length, album.duration, displayYear, lang)}</span>
             {recordLabel && (
               <>
                 <span>·</span>
@@ -333,14 +442,14 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
                       padding: '0 12px',
                       color: starred ? 'var(--accent-bright)' : 'var(--text-secondary)',
                     }}
-                    title={starred ? 'Remove from Favorites' : 'Favorite Album'}
+                    title={starred ? t('Remove from Favorites') : t('Favorite Album')}
                   >
                     <Heart size={16} fill={starred ? 'currentColor' : 'none'} />
                   </button>
                   <button
                     onClick={() => addToQueue(songs)}
                     style={{ ...secondaryActionBtn, padding: '0 12px' }}
-                    title="Add to Queue"
+                    title={t('Add to Queue')}
                   >
                     <ListPlus size={16} />
                   </button>
@@ -351,7 +460,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
                       playQueue(copy, 0);
                     }}
                     style={{ ...secondaryActionBtn, padding: '0 12px' }}
-                    title="Shuffle"
+                    title={t('Shuffle')}
                   >
                     <Shuffle size={16} />
                   </button>
@@ -382,7 +491,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
                   onClick={() => playQueue(songs, 0)}
                   style={primaryActionBtn}
                 >
-                  <Play size={16} fill="currentColor" /> Play Album
+                  <Play size={16} fill="currentColor" /> {t('Play Album')}
                 </button>
                 <button
                   onClick={() => {
@@ -392,13 +501,13 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
                   }}
                   style={secondaryActionBtn}
                 >
-                  <Shuffle size={15} /> Shuffle
+                  <Shuffle size={15} /> {t('Shuffle')}
                 </button>
                 <button
                   onClick={() => addToQueue(songs)}
                   style={secondaryActionBtn}
                 >
-                  <ListPlus size={15} /> Queue
+                  <ListPlus size={15} /> {t('Queue')}
                 </button>
                 <button
                   onClick={handleStarAlbum}
@@ -406,10 +515,36 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
                     ...secondaryActionBtn,
                     color: starred ? '#f43f5e' : 'var(--text-secondary)',
                   }}
-                  title={starred ? 'Remove from Favorites' : 'Favorite Album'}
+                  title={starred ? t('Remove from Favorites') : t('Favorite Album')}
                 >
                   <Heart size={15} fill={starred ? 'currentColor' : 'none'} />
                 </button>
+                <button
+                  type="button"
+                  onClick={() => animInputRef.current?.click()}
+                  style={{
+                    ...secondaryActionBtn,
+                    color: animEntry ? 'var(--accent-bright)' : 'var(--text-secondary)',
+                    borderColor: animEntry ? 'var(--accent-border)' : 'var(--border-strong)',
+                  }}
+                  title={t('Attach Animated Album Cover (.mp4, .webm, .m3u8, .gif, .webp)')}
+                >
+                  <Film size={15} /> {t('Animated Cover')}
+                </button>
+                {animEntry && (
+                  <button
+                    type="button"
+                    onClick={() => void removeTrackVideo(animEntry.trackId)}
+                    style={{
+                      ...secondaryActionBtn,
+                      color: '#fda4af',
+                      borderColor: 'rgba(244, 63, 94, 0.35)',
+                    }}
+                    title={t('Remove Animated Cover')}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
               </>
             )}
           </div>

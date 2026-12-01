@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ListMusic, Play, Plus, Shuffle, Trash2 } from 'lucide-react';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
+import { ruPlural, useI18n } from '../i18n';
 import type { SubsonicPlaylist, SubsonicSong } from '../types/subsonic';
 import { formatDuration } from '../utils/format';
 import { CoverArt } from './CoverArt';
@@ -13,7 +14,7 @@ interface PlaylistsViewProps {
   onSelectPlaylist: (id: string | null) => void;
   onAlbumClick: (albumId: string) => void;
   onArtistClick: (artistId: string) => void;
-  onAddToPlaylist: (song: SubsonicSong) => void;
+  onAddToPlaylist: (song: SubsonicSong | SubsonicSong[]) => void;
 }
 
 export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
@@ -24,6 +25,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
   onArtistClick,
   onAddToPlaylist,
 }) => {
+  const { lang, t } = useI18n();
   const { playQueue } = usePlayer();
   const [playlists, setPlaylists] = useState<SubsonicPlaylist[]>([]);
   const [detail, setDetail] = useState<SubsonicPlaylist | null>(null);
@@ -75,6 +77,23 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
     setDetail(updated);
   };
 
+  const handleReorderTrack = async (fromIndex: number, toIndex: number) => {
+    if (!detail?.entry || fromIndex === toIndex) return;
+    const nextEntries = [...detail.entry];
+    const [moved] = nextEntries.splice(fromIndex, 1);
+    nextEntries.splice(toIndex, 0, moved);
+    setDetail({ ...detail, entry: nextEntries });
+    try {
+      await client.replacePlaylistSongs(
+        detail.id,
+        nextEntries.map((s) => s.id)
+      );
+    } catch {
+      const refreshed = await client.getPlaylist(detail.id).catch(() => detail);
+      setDetail(refreshed);
+    }
+  };
+
   if (loading) {
     return <div style={{ padding: 32, color: 'var(--text-muted)' }}>Loading playlists...</div>;
   }
@@ -98,7 +117,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
             padding: 0,
           }}
         >
-          <ArrowLeft size={16} /> All Playlists
+          <ArrowLeft size={16} /> {t('All Playlists')}
         </button>
 
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 22, flexWrap: 'wrap' }}>
@@ -112,11 +131,11 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
           </div>
           <div style={{ flex: 1, minWidth: 220 }}>
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--accent-cyan)' }}>
-              Playlist
+              {t('Playlist')}
             </div>
             <h1 style={{ margin: '6px 0 8px', fontSize: 30, fontWeight: 700 }}>{detail.name}</h1>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              {tracks.length} tracks · {formatDuration(detail.duration)}
+              {tracks.length} {lang === 'ru' ? ruPlural(tracks.length, 'трек', 'трека', 'треков') : 'tracks'} · {formatDuration(detail.duration)}
             </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
               <button
@@ -136,7 +155,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
                   gap: 8,
                 }}
               >
-                <Play size={16} fill="currentColor" /> Play
+                <Play size={16} fill="currentColor" /> {t('Play')}
               </button>
               <button
                 onClick={() =>
@@ -158,7 +177,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
                   gap: 7,
                 }}
               >
-                <Shuffle size={15} /> Shuffle
+                <Shuffle size={15} /> {t('Shuffle')}
               </button>
               <button
                 onClick={() => handleDelete(detail.id)}
@@ -177,7 +196,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
                   gap: 6,
                 }}
               >
-                <Trash2 size={15} /> Delete
+                <Trash2 size={15} /> {t('Delete')}
               </button>
             </div>
           </div>
@@ -190,6 +209,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
           onArtistClick={onArtistClick}
           onAddToPlaylist={onAddToPlaylist}
           onRemoveFromPlaylist={handleRemoveTrack}
+          onReorder={handleReorderTrack}
         />
       </div>
     );
@@ -199,9 +219,9 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>Playlists</h1>
+          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>{t('Playlists')}</h1>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-            Synced directly with your Navidrome account
+            {lang === 'ru' ? 'Синхронизируются с вашим аккаунтом Navidrome' : 'Synced directly with your Navidrome account'}
           </p>
         </div>
 
@@ -210,7 +230,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="Create new playlist..."
+            placeholder={lang === 'ru' ? 'Создать плейлист...' : 'Create new playlist...'}
             style={{
               height: 36,
               width: 220,
@@ -240,14 +260,14 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
               gap: 6,
             }}
           >
-            <Plus size={15} /> Create
+            <Plus size={15} /> {t('Create')}
           </button>
         </form>
       </div>
 
       {playlists.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 14 }}>
-          No playlists yet. Create one above!
+          {t('No playlists yet. Create one above!')}
         </div>
       ) : (
         <div
@@ -257,12 +277,13 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
             gap: 16,
           }}
         >
-          {playlists.map((pl) => (
+          {playlists.map((pl, idx) => (
             <div
               key={pl.id}
-              className="hover-card"
+              className="hover-card stagger-card"
               onClick={() => onSelectPlaylist(pl.id)}
               style={{
+                '--stagger': idx,
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--border-subtle)',
                 borderRadius: 14,
@@ -271,7 +292,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 12,
-              }}
+              } as React.CSSProperties}
             >
               <div style={{ width: 56, height: 56, flexShrink: 0 }}>
                 {pl.coverArt ? (

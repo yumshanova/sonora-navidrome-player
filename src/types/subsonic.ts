@@ -82,6 +82,13 @@ export interface SubsonicSong {
   artistId?: string;
   type?: string;
   starred?: string;
+  replayGain?: {
+    trackGain?: number;
+    albumGain?: number;
+    trackPeak?: number;
+    albumPeak?: number;
+    baseGain?: number;
+  };
 }
 
 export interface SubsonicPlaylist {
@@ -190,17 +197,34 @@ export interface FullscreenLyricsSettings {
   timingOffsetMs: number; // -2000 to +2000 ms
 }
 
+export interface LastfmSettings {
+  enabled: boolean;
+  apiKey: string;
+  apiSecret: string;
+  sessionKey: string;
+  username: string;
+  loveSync: boolean;
+}
+
+export type AppLanguage = 'en' | 'ru';
+
 export interface AppSettings {
+  language?: AppLanguage;
   minimizeToTray: boolean;
   transcodeBitRate: number; // 0 = original
   scrobbleEnabled: boolean;
   discordRpcEnabled: boolean;
   dynamicTheme: boolean;
   gapless: boolean;
+  autoplay: boolean;
+  replayGainEnabled: boolean;
+  replayGainMode: 'track' | 'album';
+  playbackRate: number;
   crossfadeSeconds: number; // 0 = off, 1..12
   zoomLevel: number; // 70..130 (%)
   volume: number;
   equalizer: EqualizerSettings;
   fullscreenLyrics: FullscreenLyricsSettings;
   geminiApiKey?: string;
+  lastfm?: LastfmSettings;
 }

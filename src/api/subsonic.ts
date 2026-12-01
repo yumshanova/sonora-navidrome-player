@@ -38,6 +38,47 @@ export function normalizeServerUrl(raw: string): string {
   return url.replace(/\/+$/, '');
 }
 
+const ARTIST_NAME_KEYS = new Set([
+  'artist',
+  'displayArtist',
+  'albumArtist',
+  'displayAlbumArtist',
+  'genre',
+]);
+
+function replaceSemicolonSeparator(value: string): string {
+  return value.includes(';') ? value.replace(/\s*;\s*/g, ', ').trim() : value;
+}
+
+function sanitizeSubsonicData(node: unknown, parentKey?: string): unknown {
+  if (Array.isArray(node)) {
+    return node.map((item) => sanitizeSubsonicData(item, parentKey));
+  }
+  if (!node || typeof node !== 'object') {
+    return node;
+  }
+
+  const obj = node as Record<string, unknown>;
+  const isArtistObject =
+    parentKey === 'artist' ||
+    parentKey === 'artists' ||
+    parentKey === 'albumArtists' ||
+    parentKey === 'similarArtist' ||
+    'albumCount' in obj ||
+    'artistImageUrl' in obj;
+
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'string') {
+      if (ARTIST_NAME_KEYS.has(k) || (k === 'name' && isArtistObject)) {
+        obj[k] = replaceSemicolonSeparator(v);
+      }
+    } else if (v && typeof v === 'object') {
+      obj[k] = sanitizeSubsonicData(v, k);
+    }
+  }
+  return obj;
+}
+
 export class SubsonicApiError extends Error {
   code: number;
   constructor(code: number, message: string) {
@@ -133,7 +174,7 @@ export class SubsonicClient {
       throw new SubsonicApiError(code, msg);
     }
 
-    return body as T;
+    return sanitizeSubsonicData(body) as T;
   }
 
   async ping(): Promise<PingResult> {
@@ -158,7 +199,10 @@ export class SubsonicClient {
     const key = `${coverArtId}:${size}`;
     const cached = this.coverArtCache.get(key);
     if (cached) return cached;
-    const params = this.buildParams({ id: coverArtId, size });
+    const params = this.buildParams({
+      id: coverArtId,
+      ...(size > 0 ? { size } : {}),
+    });
     const url = `${this.baseUrl}/rest/getCoverArt.view?${params.toString()}`;
     this.coverArtCache.set(key, url);
     return url;
@@ -283,6 +327,13 @@ export class SubsonicClient {
     await this.request('deletePlaylist', { id });
   }
 
+  async replacePlaylistSongs(playlistId: string, songIds: string[]): Promise<void> {
+    await this.request('createPlaylist', {
+      playlistId,
+      songId: songIds,
+    });
+  }
+
   async getStarred(): Promise<{
     artists: SubsonicArtistID3[];
     albums: SubsonicAlbumID3[];
@@ -336,6 +387,29 @@ export class SubsonicClient {
       genre,
     });
     return res.randomSongs?.song ?? [];
+  }
+
+  async getSimilarSongs(id: string, count = 15): Promise<SubsonicSong[]> {
+    try {
+      const res2 = await this.request<{ similarSongs2?: { song?: SubsonicSong[] } }>(
+        'getSimilarSongs2',
+        { id, count }
+      );
+      if (res2.similarSongs2?.song?.length) {
+        return res2.similarSongs2.song;
+      }
+    } catch {
+      // Fall back to getSimilarSongs
+    }
+    try {
+      const res = await this.request<{ similarSongs?: { song?: SubsonicSong[] } }>(
+        'getSimilarSongs',
+        { id, count }
+      );
+      return res.similarSongs?.song ?? [];
+    } catch {
+      return [];
+    }
   }
 
   async getGenres(): Promise<SubsonicGenre[]> {

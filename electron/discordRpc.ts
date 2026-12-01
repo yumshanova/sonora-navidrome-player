@@ -66,10 +66,10 @@ function artistMatches(candidateArtist?: string, targetArtist?: string): boolean
   if (!cand || !target) return false;
   if (cand === target) return true;
 
-  // Split multi-artist targets (e.g. "Che, Jaydes" or "Che feat. X")
-  const targetParts = target
-    .split(/\s*(?:,|&|feat\.?|ft\.?|x)\s*/i)
-    .map((p) => p.trim())
+  // Split multi-artist targets (e.g. "Che, Jaydes" or "PHARAOH; Morty Mort; 39")
+  const targetParts = (targetArtist ?? '')
+    .split(/\s*(?:,|;|&|feat\.?|ft\.?|x)\s*/i)
+    .map((p) => normalizeText(p))
     .filter(Boolean);
 
   for (const part of targetParts) {
@@ -512,7 +512,7 @@ export class DiscordRpcManager {
     const live = this.lastState;
     if (!live?.title) return;
     const details = clampRpcString(live.title, 'Unknown Track');
-    const artistLabel = live.artist?.trim() || 'Unknown Artist';
+    const artistLabel = (live.artist?.replace(/\s*;\s*/g, ', ').trim()) || 'Unknown Artist';
     const stateText = clampRpcString(
       live.isPlaying ? artistLabel : `${artistLabel} · Paused`,
       'Unknown Artist'

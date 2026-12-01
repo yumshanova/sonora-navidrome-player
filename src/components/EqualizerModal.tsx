@@ -2,12 +2,14 @@ import React, { useEffect, useRef } from 'react';
 import { Power, RotateCcw, Sliders, X } from 'lucide-react';
 import { DEFAULT_EQUALIZER, EQ_BANDS, EQ_PRESETS } from '../audio/equalizer';
 import { usePlayer } from '../context/PlayerContext';
+import { useI18n } from '../i18n';
 
 interface EqualizerModalProps {
   onClose: () => void;
 }
 
 export const EqualizerModal: React.FC<EqualizerModalProps> = ({ onClose }) => {
+  const { t } = useI18n();
   const { equalizer, updateEqualizer, analyserNode, isPlaying } = usePlayer();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -169,9 +171,9 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ onClose }) => {
               <Sliders size={18} />
             </div>
             <div>
-              <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>10-Band Equalizer</h2>
+              <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{t('10-Band Equalizer')}</h2>
               <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-secondary)' }}>
-                Real-time Web Audio DSP &amp; Spectrum Analyzer
+                {t('Real-time Web Audio DSP & Spectrum Analyzer')}
               </p>
             </div>
           </div>
@@ -200,7 +202,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ onClose }) => {
               }}
             >
               <Power size={14} />
-              {equalizer.enabled ? 'Enabled' : 'Bypassed'}
+              {equalizer.enabled ? t('Enabled') : t('Bypassed')}
             </button>
 
             <select
@@ -221,15 +223,15 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ onClose }) => {
             >
               {Object.keys(EQ_PRESETS).map((name) => (
                 <option key={name} value={name}>
-                  {name}
+                  {t(name)}
                 </option>
               ))}
-              {equalizer.preset === 'Custom' && <option value="Custom">Custom</option>}
+              {equalizer.preset === 'Custom' && <option value="Custom">{t('Custom')}</option>}
             </select>
 
             <button
               onClick={handleReset}
-              title="Reset to Flat"
+              title={t('Reset to Flat')}
               style={{
                 height: 34,
                 width: 34,
@@ -248,7 +250,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ onClose }) => {
 
             <button
               onClick={onClose}
-              title="Close"
+              title={t('Close')}
               style={{
                 height: 34,
                 width: 34,
@@ -305,7 +307,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ onClose }) => {
           >
           {/* Preamp */}
           <FaderColumn
-            label="Preamp"
+            label={t('Preamp')}
             value={equalizer.preamp}
             enabled={equalizer.enabled}
             accent="var(--accent-cyan)"

@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AudioLines,
   ChevronDown,
+  Film,
   Heart,
+  Languages,
+  Link2,
   ListMusic,
   Loader2,
   Maximize2,
@@ -17,20 +21,43 @@ import {
   SkipForward,
   Sliders,
   Sparkles,
+  Trash2,
+  Upload,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
-import { getCachedSongSummary, summarizeSong, type SongSummaryResult } from '../api/gemini';
+import {
+  getCachedSongSummary,
+  summarizeSong,
+  translateOrRomanizeLyrics,
+  type LyricsTransformMode,
+  type SongSummaryResult,
+} from '../api/gemini';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
 import { isDesktopApp, useIsMobile } from '../hooks/useIsMobile';
 import { findActiveLineIndex, isLineActiveAt, prepareLyricsLines, useLyrics } from '../hooks/useLyrics';
+import { useI18n } from '../i18n';
 import { useAlbumColor } from '../utils/color';
 import { formatAudioBadge, formatDuration } from '../utils/format';
 import { DEFAULT_FULLSCREEN_LYRICS } from '../utils/storage';
+import {
+  isAnimatedImageEntry,
+  isHlsVideoEntry,
+  removeTrackVideo,
+  resolveVideoForTrack,
+  saveVideoFile,
+  saveVideoUrl,
+  updateTrackVideoOptions,
+  VIDEO_UPDATED_EVENT,
+  type TrackVideoEntry,
+  type VideoDisplayMode,
+  type VideoScope,
+} from '../utils/videoStore';
 import type { FullscreenLyricsSettings, LyricsWord } from '../types/subsonic';
 import { CoverArt } from './CoverArt';
+import { HlsVideo } from './HlsVideo';
 
 interface FullscreenLyricsProps {
   client: SubsonicClient;
@@ -54,12 +81,31 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
   onArtistClick,
 }) => {
   const isMobile = useIsMobile();
+  const { lang, t } = useI18n();
   const desktop = isDesktopApp();
   const [mobileLyricsExpanded, setMobileLyricsExpanded] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [summaryData, setSummaryData] = useState<SongSummaryResult | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [visualizerOn, setVisualizerOn] = useState(false);
+  const [transformMode, setTransformMode] = useState<LyricsTransformMode | null>(null);
+  const [transformedLines, setTransformedLines] = useState<string[] | null>(null);
+  const [transformLoading, setTransformLoading] = useState(false);
+  const [transformError, setTransformError] = useState<string | null>(null);
+  const visualizerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const coverGlowRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const [videoEntry, setVideoEntry] = useState<TrackVideoEntry | null>(null);
+  const [videoSrc, setVideoSrc] = useState<string | null>(null);
+  const [videoEnabled, setVideoEnabled] = useState(true);
+  const [videoPanelOpen, setVideoPanelOpen] = useState(false);
+  const [videoUrlInput, setVideoUrlInput] = useState('');
+  const [videoScope, setVideoScope] = useState<VideoScope>('track');
+  const [videoBusy, setVideoBusy] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [videoDragOver, setVideoDragOver] = useState(false);
   const {
     currentTrack,
     isPlaying,
@@ -70,6 +116,8 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
     muted,
     shuffle,
     repeat,
+    playbackRate,
+    analyserNode,
     getPlaybackTimeMs,
     togglePlay,
     next,
@@ -119,7 +167,300 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
     setSummaryData(getCachedSongSummary(currentTrack?.id));
     setSummaryError(null);
     setSummaryLoading(false);
+    setTransformMode(null);
+    setTransformedLines(null);
+    setTransformError(null);
+    setTransformLoading(false);
+    setVideoError(null);
   }, [currentTrack?.id]);
+
+  // Load saved local music video / animated cover / HLS playlist for track or album
+  useEffect(() => {
+    let active = true;
+    let createdObjUrl: string | null = null;
+    if (!currentTrack?.id) {
+      setVideoEntry(null);
+      setVideoSrc(null);
+      return;
+    }
+
+    const loadResolved = () => {
+      resolveVideoForTrack(currentTrack.id, currentTrack.albumId, currentTrack.path)
+        .then((entry) => {
+          if (!active) return;
+          setVideoEntry(entry);
+          setVideoUrlInput(entry?.url ?? '');
+          if (entry) {
+            setVideoScope(
+              entry.scope ?? (entry.trackId.startsWith('album:') ? 'album' : 'track')
+            );
+          } else {
+            setVideoScope(currentTrack.albumId ? 'album' : 'track');
+          }
+          if (createdObjUrl) {
+            URL.revokeObjectURL(createdObjUrl);
+            createdObjUrl = null;
+          }
+          if (entry?.blob) {
+            createdObjUrl = URL.createObjectURL(entry.blob);
+            setVideoSrc(createdObjUrl);
+            setVideoEnabled(true);
+          } else if (entry?.url) {
+            setVideoSrc(entry.url);
+            setVideoEnabled(true);
+          } else {
+            setVideoSrc(null);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setVideoEntry(null);
+            setVideoSrc(null);
+          }
+        });
+    };
+
+    loadResolved();
+    const onUpdated = () => loadResolved();
+    window.addEventListener(VIDEO_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(VIDEO_UPDATED_EVENT, onUpdated);
+      if (createdObjUrl) URL.revokeObjectURL(createdObjUrl);
+    };
+  }, [currentTrack?.id, currentTrack?.albumId]);
+
+  // Keep <video> playback and timeline synchronized with Navidrome audio
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || !videoSrc || !videoEnabled) return;
+    vid.playbackRate = playbackRate;
+    const rawTarget = currentTime + (videoEntry?.offsetMs ?? 0) / 1000;
+    if (rawTarget < 0) {
+      if (vid.currentTime !== 0) vid.currentTime = 0;
+      if (!vid.paused) vid.pause();
+      return;
+    }
+    const vidDur = vid.duration;
+    const hasFiniteDur = Number.isFinite(vidDur) && vidDur > 0;
+    const target =
+      videoEntry?.loop && hasFiniteDur ? rawTarget % vidDur : rawTarget;
+
+    if (!videoEntry?.loop && hasFiniteDur && target >= vidDur) {
+      if (!vid.paused) vid.pause();
+      return;
+    }
+
+    if (Math.abs(vid.currentTime - target) > 0.35) {
+      try {
+        vid.currentTime = target;
+      } catch {
+        // Ignore seek before metadata ready
+      }
+    }
+
+    if (isPlaying) {
+      if (vid.paused) void vid.play().catch(() => {});
+    } else if (!vid.paused) {
+      vid.pause();
+    }
+  }, [
+    videoSrc,
+    videoEnabled,
+    currentTime,
+    isPlaying,
+    playbackRate,
+    videoEntry?.offsetMs,
+    videoEntry?.loop,
+    videoEntry?.mode,
+  ]);
+
+  const applyNewVideoEntry = (entry: TrackVideoEntry) => {
+    setVideoEntry(entry);
+    setVideoUrlInput(entry.url ?? '');
+    if (entry.blob) {
+      const nextUrl = URL.createObjectURL(entry.blob);
+      setVideoSrc((prevUrl) => {
+        if (prevUrl && prevUrl.startsWith('blob:')) URL.revokeObjectURL(prevUrl);
+        return nextUrl;
+      });
+    } else if (entry.url) {
+      setVideoSrc((prevUrl) => {
+        if (prevUrl && prevUrl.startsWith('blob:')) URL.revokeObjectURL(prevUrl);
+        return entry.url ?? null;
+      });
+    }
+    setVideoEnabled(true);
+  };
+
+  const resolveScopeAndTarget = (): { scope: VideoScope; id: string } | null => {
+    if (!currentTrack) return null;
+    if (videoScope === 'album' && currentTrack.albumId) {
+      return { scope: 'album', id: currentTrack.albumId };
+    }
+    return { scope: 'track', id: currentTrack.id };
+  };
+
+  const handleAttachVideoFile = async (file: File | undefined) => {
+    const target = resolveScopeAndTarget();
+    if (!target || !file) return;
+    setVideoBusy(true);
+    setVideoError(null);
+    try {
+      const saved = await saveVideoFile(target.scope, target.id, file);
+      applyNewVideoEntry(saved);
+    } catch (err) {
+      setVideoError(err instanceof Error ? err.message : t('Failed to save video file.'));
+    } finally {
+      setVideoBusy(false);
+    }
+  };
+
+  const handleAttachVideoUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = resolveScopeAndTarget();
+    if (!target || !videoUrlInput.trim()) return;
+    setVideoBusy(true);
+    setVideoError(null);
+    try {
+      const saved = await saveVideoUrl(target.scope, target.id, videoUrlInput);
+      applyNewVideoEntry(saved);
+    } catch (err) {
+      setVideoError(err instanceof Error ? err.message : t('Invalid video URL.'));
+    } finally {
+      setVideoBusy(false);
+    }
+  };
+
+  const handleUpdateVideoMeta = async (
+    patch: Partial<Pick<TrackVideoEntry, 'offsetMs' | 'mode' | 'loop'>>
+  ) => {
+    if (!videoEntry) return;
+    try {
+      const updated = await updateTrackVideoOptions(videoEntry.trackId, patch);
+      if (updated) setVideoEntry(updated);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleRemoveTrackVideo = async () => {
+    if (!videoEntry) return;
+    await removeTrackVideo(videoEntry.trackId);
+    setVideoEntry(null);
+    setVideoUrlInput('');
+    setVideoSrc((prevUrl) => {
+      if (prevUrl && prevUrl.startsWith('blob:')) URL.revokeObjectURL(prevUrl);
+      return null;
+    });
+    setVideoPanelOpen(false);
+  };
+
+  const handleToggleTransform = async (mode: LyricsTransformMode) => {
+    if (!currentTrack || preparedLines.length === 0) return;
+    if (transformMode === mode) {
+      setTransformMode(null);
+      setTransformedLines(null);
+      setTransformError(null);
+      return;
+    }
+    const targetTrackId = currentTrack.id;
+    setTransformMode(mode);
+    setTransformError(null);
+    setTransformLoading(true);
+    try {
+      const result = await translateOrRomanizeLyrics(
+        targetTrackId,
+        preparedLines.map((item) => item.displayValue),
+        mode,
+        geminiApiKey ?? '',
+        lang
+      );
+      if (currentTrack?.id === targetTrackId) {
+        setTransformedLines(result);
+      }
+    } catch (err) {
+      if (currentTrack?.id === targetTrackId) {
+        setTransformError(err instanceof Error ? err.message : 'Unable to transform lyrics.');
+        setTransformMode(null);
+      }
+    } finally {
+      setTransformLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!visualizerOn) {
+      if (coverGlowRef.current) {
+        coverGlowRef.current.style.boxShadow =
+          '0 28px 70px rgba(0, 0, 0, 0.65), 0 0 48px var(--accent-soft)';
+        coverGlowRef.current.style.transform = 'scale(1)';
+      }
+      return;
+    }
+    let raf = 0;
+    const freqData = analyserNode ? new Uint8Array(analyserNode.frequencyBinCount) : null;
+
+    const renderFrame = () => {
+      const canvas = visualizerCanvasRef.current;
+      let bass = 0;
+      if (analyserNode && freqData && isPlaying) {
+        analyserNode.getByteFrequencyData(freqData);
+        let bassSum = 0;
+        const bassBins = Math.min(8, freqData.length);
+        for (let i = 0; i < bassBins; i++) bassSum += freqData[i];
+        bass = bassBins > 0 ? bassSum / (bassBins * 255) : 0;
+      }
+
+      if (coverGlowRef.current) {
+        const scale = 1 + bass * 0.035;
+        const glowRadius = Math.round(48 + bass * 68);
+        coverGlowRef.current.style.transform = `scale(${scale.toFixed(4)})`;
+        coverGlowRef.current.style.boxShadow = `0 28px 70px rgba(0, 0, 0, 0.72), 0 0 ${glowRadius}px var(--accent-glow)`;
+      }
+
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(1, Math.floor(rect.width * dpr));
+        const h = Math.max(1, Math.floor(rect.height * dpr));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        if (ctx) {
+          ctx.clearRect(0, 0, w, h);
+          const barCount = 56;
+          const step = w / barCount;
+          const barW = Math.max(2 * dpr, step * 0.56);
+          const accent = getComputedStyle(canvas).getPropertyValue('--accent-bright').trim() || '#60a5fa';
+          const grad = ctx.createLinearGradient(0, h, 0, 0);
+          grad.addColorStop(0, 'rgba(255,255,255,0.08)');
+          grad.addColorStop(0.55, accent);
+          grad.addColorStop(1, '#ffffff');
+          ctx.fillStyle = grad;
+
+          for (let i = 0; i < barCount; i++) {
+            const binIndex = freqData
+              ? Math.min(freqData.length - 1, Math.floor((i / barCount) * (freqData.length * 0.55)))
+              : 0;
+            const raw = freqData && isPlaying ? freqData[binIndex] / 255 : 0.04;
+            const barH = Math.max(3 * dpr, raw * h * 0.88);
+            const x = i * step + (step - barW) / 2;
+            const y = h - barH;
+            ctx.beginPath();
+            ctx.roundRect(x, y, barW, barH, barW / 2);
+            ctx.fill();
+          }
+        }
+      }
+      raf = requestAnimationFrame(renderFrame);
+    };
+
+    raf = requestAnimationFrame(renderFrame);
+    return () => cancelAnimationFrame(raf);
+  }, [visualizerOn, analyserNode, isPlaying]);
 
   const handleToggleSummary = async (forceRefresh = false) => {
     if (!currentTrack) return;
@@ -426,6 +767,24 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                 ) : (
                   displayValue || ' '
                 )}
+                {transformMode && transformedLines && transformedLines[i] && transformedLines[i] !== displayValue && (
+                  <div
+                    style={{
+                      marginTop: 4,
+                      fontSize: Math.max(13, Math.round(effectiveFontSize * 0.48)),
+                      fontWeight: 500,
+                      fontStyle: 'normal',
+                      letterSpacing: '0.005em',
+                      lineHeight: 1.35,
+                      color: isActive
+                        ? 'rgba(224, 242, 254, 0.9)'
+                        : 'rgba(203, 213, 225, 0.48)',
+                      textShadow: 'none',
+                    }}
+                  >
+                    {transformedLines[i]}
+                  </div>
+                )}
               </div>
 
               {showPostInterlude && (
@@ -441,9 +800,35 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
     );
   };
 
+  const activeVideoPlaying = Boolean(videoSrc && videoEnabled);
+  const fullScreenVideoActive =
+    activeVideoPlaying && (videoEntry?.mode === 'backdrop' || videoEntry?.mode === 'cinema');
+  const coverVideoActive = activeVideoPlaying && videoEntry?.mode === 'cover';
+  const cinemaMode = activeVideoPlaying && videoEntry?.mode === 'cinema';
+
   return (
     <div
       className="fullscreen-enter sonora-theme-root"
+      onDragOver={(e) => {
+        if (!currentTrack) return;
+        if (Array.from(e.dataTransfer.types).includes('Files')) {
+          e.preventDefault();
+          setVideoDragOver(true);
+        }
+      }}
+      onDragLeave={() => setVideoDragOver(false)}
+      onDrop={(e) => {
+        setVideoDragOver(false);
+        const file = Array.from(e.dataTransfer.files ?? []).find((f) =>
+          f.type.startsWith('video/') ||
+          f.type.includes('mpegurl') ||
+          /\.(mp4|webm|mov|m4v|mkv|m3u8)$/i.test(f.name)
+        );
+        if (file && currentTrack) {
+          e.preventDefault();
+          void handleAttachVideoFile(file);
+        }
+      }}
       style={{
         ...lyricsThemeVars,
         position: 'fixed',
@@ -455,8 +840,20 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
         overflow: 'hidden',
       }}
     >
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime,application/vnd.apple.mpegurl,application/x-mpegurl,image/gif,image/webp,.mp4,.webm,.mov,.m4v,.mkv,.m3u8,.gif,.webp"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void handleAttachVideoFile(file);
+        }}
+      />
+
       {/* Dynamic dark ambient album-art backdrop with crossfade (low-res source for high FPS blur) */}
-      {prevBackdropUrl && (
+      {!fullScreenVideoActive && prevBackdropUrl && (
         <div
           aria-hidden
           style={{
@@ -473,11 +870,11 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
           }}
         />
       )}
-      {backdropCoverUrl && (
+      {!fullScreenVideoActive && backdropCoverUrl && (
         <div
           key={backdropCoverUrl}
           aria-hidden
-          className="ambient-backdrop-fade"
+          className={`ambient-backdrop-fade ${isPlaying ? 'ambient-orbit-a' : ''}`.trim()}
           style={{
             position: 'absolute',
             inset: '-12%',
@@ -493,17 +890,330 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
           }}
         />
       )}
+      {fullScreenVideoActive && videoSrc && (
+        <HlsVideo
+          videoRef={videoRef}
+          src={videoSrc}
+          isHls={isHlsVideoEntry(videoEntry)}
+          autoPlay={isPlaying}
+          loop={Boolean(videoEntry?.loop)}
+          onLoadedMetadata={() => {
+            const vid = videoRef.current;
+            if (!vid) return;
+            const rawTarget = Math.max(0, currentTime + (videoEntry?.offsetMs ?? 0) / 1000);
+            const dur = vid.duration;
+            vid.currentTime =
+              videoEntry?.loop && Number.isFinite(dur) && dur > 0 ? rawTarget % dur : rawTarget;
+            if (isPlaying) void vid.play().catch(() => {});
+          }}
+          onVideoError={(msg) => setVideoError(msg)}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: cinemaMode ? 'contain' : 'cover',
+            pointerEvents: 'none',
+            zIndex: 0,
+            backgroundColor: '#04060a',
+          }}
+        />
+      )}
       <div
         aria-hidden
         style={{
           position: 'absolute',
           inset: 0,
-          background: `radial-gradient(circle at 24% 46%, var(--accent-soft), rgba(7, 9, 14, ${(
-            lyricsSettings.backdropDim / 100
-          ).toFixed(2)}) 68%)`,
+          background: cinemaMode
+            ? 'linear-gradient(180deg, rgba(4,6,10,0.68) 0%, rgba(4,6,10,0.06) 20%, rgba(4,6,10,0.06) 72%, rgba(4,6,10,0.86) 100%)'
+            : fullScreenVideoActive
+            ? `rgba(7, 9, 14, ${Math.min(0.84, (lyricsSettings.backdropDim / 100) * 0.78).toFixed(2)})`
+            : `radial-gradient(circle at 24% 46%, var(--accent-soft), rgba(7, 9, 14, ${(
+                lyricsSettings.backdropDim / 100
+              ).toFixed(2)}) 68%)`,
           pointerEvents: 'none',
+          zIndex: 1,
         }}
       />
+
+      {videoDragOver && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 16,
+            zIndex: 120,
+            borderRadius: 20,
+            border: '2px dashed var(--accent-bright)',
+            background: 'rgba(11, 15, 25, 0.85)',
+            backdropFilter: 'blur(12px)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            color: '#fff',
+            pointerEvents: 'none',
+          }}
+        >
+          <Film size={36} color="var(--accent-bright)" />
+          <div style={{ fontSize: 16, fontWeight: 700 }}>{t('Drop a video file here to attach')}</div>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>MP4 / WebM / MOV / M3U8</div>
+        </div>
+      )}
+
+      {/* Music Video Setup / Sync Panel */}
+      {videoPanelOpen && currentTrack && (
+        <div
+          className="no-drag modal-enter"
+          style={{
+            position: 'fixed',
+            top: desktop ? 54 : 'calc(56px + env(safe-area-inset-top))',
+            right: isMobile ? 16 : 28,
+            left: isMobile ? 16 : undefined,
+            width: isMobile ? undefined : 380,
+            maxWidth: 'calc(100vw - 32px)',
+            zIndex: 96,
+            borderRadius: 16,
+            padding: 16,
+            background: 'rgba(12, 15, 24, 0.94)',
+            backdropFilter: 'blur(20px)',
+            border: '1px solid var(--accent-border)',
+            boxShadow: '0 22px 60px rgba(0, 0, 0, 0.7)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 700, color: '#fff' }}>
+              <Film size={15} color="var(--accent-bright)" />
+              <span>{t('Music Video')}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setVideoPanelOpen(false)}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+                padding: 4,
+                display: 'flex',
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+            {videoEntry
+              ? `${lang === 'ru' ? 'Прикреплено:' : 'Attached:'} ${videoEntry.name}`
+              : t('Attach a local .mp4/.webm/.m3u8 file or direct HLS/MP4 URL synced to playback. You can also drag and drop a file anywhere here.')}
+          </div>
+
+          {currentTrack.albumId && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              {(
+                [
+                  { id: 'album', label: t('Whole Album') },
+                  { id: 'track', label: t('This Track') },
+                ] as Array<{ id: VideoScope; label: string }>
+              ).map((s) => {
+                const active = videoScope === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setVideoScope(s.id)}
+                    style={{
+                      height: 30,
+                      borderRadius: 8,
+                      border: '1px solid',
+                      borderColor: active ? 'var(--accent-border)' : 'var(--border-subtle)',
+                      background: active ? 'var(--accent-pill)' : 'rgba(255,255,255,0.03)',
+                      color: active ? '#fff' : 'var(--text-secondary)',
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              disabled={videoBusy}
+              onClick={() => videoInputRef.current?.click()}
+              style={{
+                flex: 1,
+                height: 36,
+                padding: '0 12px',
+                borderRadius: 10,
+                border: '1px solid var(--accent-border)',
+                background: 'var(--accent-pill)',
+                color: 'var(--accent-bright)',
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: videoBusy ? 'wait' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              <Upload size={14} /> {t('Choose Local Video')}
+            </button>
+            {videoEntry && (
+              <button
+                type="button"
+                onClick={() => void handleRemoveTrackVideo()}
+                title={t('Remove Video')}
+                style={{
+                  height: 36,
+                  padding: '0 12px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(244, 63, 94, 0.35)',
+                  background: 'rgba(244, 63, 94, 0.12)',
+                  color: '#fda4af',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
+          </div>
+
+          <form onSubmit={handleAttachVideoUrl} style={{ display: 'flex', gap: 6 }}>
+            <div
+              style={{
+                flex: 1,
+                height: 34,
+                padding: '0 10px',
+                borderRadius: 9,
+                background: 'var(--bg-base)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <Link2 size={13} color="var(--text-muted)" />
+              <input
+                type="text"
+                value={videoUrlInput}
+                onChange={(e) => setVideoUrlInput(e.target.value)}
+                placeholder={t('Direct .mp4 / .webm / .m3u8 URL...')}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  background: 'transparent',
+                  border: 'none',
+                  outline: 'none',
+                  color: 'var(--text-primary)',
+                  fontSize: 12,
+                }}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={videoBusy || !videoUrlInput.trim()}
+              style={{
+                height: 34,
+                padding: '0 12px',
+                borderRadius: 9,
+                border: 'none',
+                background: 'var(--accent)',
+                color: '#fff',
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: videoBusy || !videoUrlInput.trim() ? 'not-allowed' : 'pointer',
+                opacity: videoBusy || !videoUrlInput.trim() ? 0.55 : 1,
+              }}
+            >
+              {t('Save')}
+            </button>
+          </form>
+
+          {videoEntry && (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                {(
+                  [
+                    { id: 'cover', label: t('Cover') },
+                    { id: 'backdrop', label: t('Backdrop') },
+                    { id: 'cinema', label: t('Cinema') },
+                  ] as Array<{ id: VideoDisplayMode; label: string }>
+                ).map((m) => {
+                  const active = videoEntry.mode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => void handleUpdateVideoMeta({ mode: m.id })}
+                      style={{
+                        height: 32,
+                        borderRadius: 9,
+                        border: '1px solid',
+                        borderColor: active ? 'var(--accent-border)' : 'var(--border-subtle)',
+                        background: active ? 'var(--accent-pill)' : 'rgba(255,255,255,0.03)',
+                        color: active ? '#fff' : 'var(--text-secondary)',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)' }}>
+                  <span>{t('Video Sync Offset')}</span>
+                  <span style={{ color: 'var(--accent-bright)', fontWeight: 600 }}>
+                    {videoEntry.offsetMs > 0 ? '+' : ''}
+                    {(videoEntry.offsetMs / 1000).toFixed(1)}{lang === 'ru' ? 'с' : 's'}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={-10000}
+                  max={10000}
+                  step={100}
+                  value={videoEntry.offsetMs}
+                  onChange={(e) => void handleUpdateVideoMeta({ offsetMs: Number(e.target.value) })}
+                  style={{ width: '100%', accentColor: 'var(--accent)', cursor: 'pointer' }}
+                />
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', fontSize: 12.5, color: 'var(--text-primary)' }}>
+                <span>{t('Loop video clip')}</span>
+                <input
+                  type="checkbox"
+                  checked={videoEntry.loop}
+                  onChange={(e) => void handleUpdateVideoMeta({ loop: e.target.checked })}
+                  style={{ width: 16, height: 16, accentColor: 'var(--accent)' }}
+                />
+              </label>
+            </>
+          )}
+
+          {videoError && (
+            <div style={{ fontSize: 12, color: '#fda4af' }}>{videoError}</div>
+          )}
+        </div>
+      )}
 
       {/* Spotify-style Mobile Now Playing / Expandable Lyrics */}
       {isMobile ? (
@@ -550,6 +1260,15 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              {currentTrack && (
+                <button
+                  onClick={() => setVideoPanelOpen((v) => !v)}
+                  style={ctrlBtn(activeVideoPlaying ? 'var(--accent-bright)' : '#f8fafc')}
+                  title={t('Music Video')}
+                >
+                  <Film size={18} />
+                </button>
+              )}
               {onOpenEqualizer && (
                 <button onClick={onOpenEqualizer} style={ctrlBtn('#f8fafc')} title="Equalizer">
                   <Sliders size={18} />
@@ -576,12 +1295,27 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                   boxShadow: '0 22px 54px rgba(0, 0, 0, 0.65), 0 0 40px var(--accent-soft)',
                 }}
               >
-                <CoverArt
-                  src={coverUrlLarge}
-                  alt={currentTrack?.title ?? 'No track'}
-                  className="w-full h-full"
-                  rounded="12px"
-                />
+                {coverVideoActive && videoSrc ? (
+                  <HlsVideo
+                    videoRef={videoRef}
+                    src={videoSrc}
+                    isHls={isHlsVideoEntry(videoEntry)}
+                    isImage={isAnimatedImageEntry(videoEntry)}
+                    alt={currentTrack?.title ?? 'Album cover'}
+                    autoPlay={isPlaying}
+                    loop={Boolean(videoEntry?.loop)}
+                    onVideoError={(msg) => setVideoError(msg)}
+                    className="w-full h-full"
+                    style={{ objectFit: 'cover', display: 'block', borderRadius: 12 }}
+                  />
+                ) : (
+                  <CoverArt
+                    src={coverUrlLarge}
+                    alt={currentTrack?.title ?? 'No track'}
+                    className="w-full h-full"
+                    rounded="12px"
+                  />
+                )}
               </div>
 
               {currentTrack && (
@@ -741,6 +1475,8 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                       </span>
                     </div>
                     <div
+                      key={`${currentTrack?.id ?? 'none'}-${Math.max(0, activeLineIndex)}`}
+                      className="lyric-preview-slide"
                       style={{
                         fontSize: 16,
                         fontWeight: 700,
@@ -903,46 +1639,213 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
             >
               {isMobile
                 ? lyrics.wordSynced
-                  ? 'Word-Synced'
+                  ? t('Word-Synced')
                   : lyrics.synced
-                  ? 'Synced Lyrics'
-                  : 'Plain Lyrics'
+                  ? t('Synced Lyrics')
+                  : t('Plain Lyrics')
                 : lyrics.wordSynced
-                ? 'Word-Synced Lyrics · Click any line to seek'
+                ? t('Word-Synced Lyrics · Click any line to seek')
                 : lyrics.synced
-                ? 'Synced Lyrics · Click any line to seek'
-                : 'Plain Lyrics'}
+                ? t('Synced Lyrics · Click any line to seek')
+                : t('Plain Lyrics')}
               {lyrics.source === 'lrclib' ? ' · LRCLIB' : lyrics.source === 'navidrome' ? ' · Navidrome' : ''}
             </div>
           )}
           {currentTrack && (
-            <button
-              type="button"
-              onClick={() => void handleToggleSummary(false)}
-              style={{
-                height: 30,
-                padding: '0 12px',
-                borderRadius: 999,
-                border: '1px solid var(--accent-border)',
-                background: summaryOpen ? 'var(--accent)' : 'rgba(17, 21, 32, 0.72)',
-                backdropFilter: 'blur(10px)',
-                color: summaryOpen ? '#ffffff' : 'var(--accent-bright)',
-                fontSize: 12,
-                fontWeight: 600,
-                lineHeight: 1,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                flexShrink: 0,
-              }}
-            >
-              <Sparkles size={13} />
-              <span>AI Summary</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setVisualizerOn((v) => !v)}
+                title={lang === 'ru' ? 'Спектрограмма и свечение обложки' : 'Toggle Spectrum Visualizer & Cover Glow'}
+                style={{
+                  height: 30,
+                  padding: '0 11px',
+                  borderRadius: 999,
+                  border: '1px solid var(--accent-border)',
+                  background: visualizerOn ? 'var(--accent)' : 'rgba(17, 21, 32, 0.72)',
+                  backdropFilter: 'blur(10px)',
+                  color: visualizerOn ? '#ffffff' : 'var(--accent-bright)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  flexShrink: 0,
+                }}
+              >
+                <AudioLines size={13} />
+                <span>{t('Visualizer')}</span>
+              </button>
+
+              {lyrics && lyrics.line.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    disabled={transformLoading}
+                    onClick={() => void handleToggleTransform('translate')}
+                    title={lang === 'ru' ? 'Перевести текст через Gemini' : 'Translate lyrics via Gemini'}
+                    style={{
+                      height: 30,
+                      padding: '0 11px',
+                      borderRadius: 999,
+                      border: '1px solid var(--accent-border)',
+                      background:
+                        transformMode === 'translate' ? 'var(--accent)' : 'rgba(17, 21, 32, 0.72)',
+                      backdropFilter: 'blur(10px)',
+                      color: transformMode === 'translate' ? '#ffffff' : 'var(--accent-bright)',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      lineHeight: 1,
+                      cursor: transformLoading ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Languages size={13} />
+                    <span>{transformLoading && transformMode === 'translate' ? '...' : t('Translate')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={transformLoading}
+                    onClick={() => void handleToggleTransform('romanize')}
+                    title={lang === 'ru' ? 'Транслитерация текста через Gemini' : 'Romanize non-Latin lyrics via Gemini'}
+                    style={{
+                      height: 30,
+                      padding: '0 11px',
+                      borderRadius: 999,
+                      border: '1px solid var(--accent-border)',
+                      background:
+                        transformMode === 'romanize' ? 'var(--accent)' : 'rgba(17, 21, 32, 0.72)',
+                      backdropFilter: 'blur(10px)',
+                      color: transformMode === 'romanize' ? '#ffffff' : 'var(--accent-bright)',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      lineHeight: 1,
+                      cursor: transformLoading ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <span>{transformLoading && transformMode === 'romanize' ? '...' : t('Romanize')}</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleToggleSummary(false)}
+                style={{
+                  height: 30,
+                  padding: '0 12px',
+                  borderRadius: 999,
+                  border: '1px solid var(--accent-border)',
+                  background: summaryOpen ? 'var(--accent)' : 'rgba(17, 21, 32, 0.72)',
+                  backdropFilter: 'blur(10px)',
+                  color: summaryOpen ? '#ffffff' : 'var(--accent-bright)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  flexShrink: 0,
+                }}
+              >
+                <Sparkles size={13} />
+                <span>{t('AI Summary')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (videoSrc) setVideoEnabled((v) => !v);
+                  else setVideoPanelOpen((v) => !v);
+                }}
+                title={t('Music Video')}
+                style={{
+                  height: 30,
+                  padding: '0 12px',
+                  borderRadius: 999,
+                  border: '1px solid var(--accent-border)',
+                  background: activeVideoPlaying ? 'var(--accent)' : 'rgba(17, 21, 32, 0.72)',
+                  backdropFilter: 'blur(10px)',
+                  color: activeVideoPlaying ? '#ffffff' : 'var(--accent-bright)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  flexShrink: 0,
+                }}
+              >
+                <Film size={13} />
+                <span>{t('Video')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setVideoPanelOpen((v) => !v)}
+                title={t('Configure Music Video')}
+                style={{
+                  height: 30,
+                  padding: '0 10px',
+                  borderRadius: 999,
+                  border: '1px solid var(--border-strong)',
+                  background: videoPanelOpen ? 'var(--accent-pill)' : 'rgba(17, 21, 32, 0.72)',
+                  backdropFilter: 'blur(10px)',
+                  color: videoPanelOpen ? 'var(--accent-bright)' : 'var(--text-secondary)',
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  flexShrink: 0,
+                }}
+              >
+                <span>
+                  {videoEntry
+                    ? videoEntry.mode === 'cinema'
+                      ? t('Cinema')
+                      : videoEntry.mode === 'cover'
+                      ? t('Cover')
+                      : t('Backdrop')
+                    : t('Attach')}
+                </span>
+              </button>
+            </>
           )}
         </div>
       </div>
+
+      {transformError && (
+        <div
+          style={{
+            position: 'fixed',
+            top: isMobile ? 'calc(54px + env(safe-area-inset-top))' : 58,
+            right: 28,
+            zIndex: 25,
+            padding: '8px 12px',
+            borderRadius: 10,
+            background: 'rgba(127, 29, 29, 0.85)',
+            border: '1px solid rgba(248, 113, 113, 0.45)',
+            color: '#fecaca',
+            fontSize: 12,
+          }}
+        >
+          {transformError}
+        </div>
+      )}
 
       {/* Floating AI Song Summary Overlay */}
       {summaryOpen && currentTrack && (
@@ -1071,7 +1974,115 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
         </div>
       )}
 
-      {/* Main Split Content */}
+      {/* Main Split Content (or Cinema Bottom HUD when Cinema Video Mode is active) */}
+      {cinemaMode && currentTrack ? (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 2,
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'flex-end',
+            padding: isMobile ? '0 18px calc(22px + env(safe-area-inset-bottom))' : '0 48px 34px',
+          }}
+        >
+          <div
+            style={{
+              maxWidth: 760,
+              width: '100%',
+              margin: '0 auto',
+              padding: '14px 18px',
+              borderRadius: 16,
+              background: 'rgba(9, 12, 20, 0.72)',
+              backdropFilter: 'blur(18px)',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 16, fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {currentTrack.title}
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {currentTrack.artist ?? t('Unknown Artist')}
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => void handleUpdateVideoMeta({ mode: 'backdrop' })}
+                  style={{
+                    height: 30,
+                    padding: '0 11px',
+                    borderRadius: 999,
+                    border: '1px solid var(--border-strong)',
+                    background: 'rgba(255,255,255,0.08)',
+                    color: '#fff',
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {t('Show Lyrics')}
+                </button>
+                <button onClick={prev} title={t('Previous')} style={ctrlBtn('#f1f5f9')}>
+                  <SkipBack size={18} fill="currentColor" />
+                </button>
+                <button
+                  onClick={togglePlay}
+                  title={isPlaying ? t('Pause') : t('Play')}
+                  className={isPlaying ? 'sonora-btn play-btn-playing' : 'sonora-btn'}
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: '50%',
+                    border: '1px solid var(--accent-border)',
+                    background: 'var(--accent)',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" style={{ marginLeft: 2 }} />}
+                </button>
+                <button onClick={next} title={t('Next')} style={ctrlBtn('#f1f5f9')}>
+                  <SkipForward size={18} fill="currentColor" />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-secondary)', width: 34 }}>
+                {formatDuration(currentTime)}
+              </span>
+              <div style={{ position: 'relative', flex: 1, height: 14, display: 'flex', alignItems: 'center' }}>
+                <div style={{ position: 'absolute', left: 0, right: 0, height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.2)', overflow: 'hidden' }}>
+                  <div style={{ width: `${progressPct}%`, height: '100%', background: '#ffffff' }} />
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={effectiveDuration || 1}
+                  step={0.5}
+                  value={Math.min(currentTime, effectiveDuration || 1)}
+                  onChange={(e) => seek(Number(e.target.value))}
+                  className="sonora-range"
+                  style={{ width: '100%', position: 'relative', zIndex: 2, margin: 0 }}
+                />
+              </div>
+              <span className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-secondary)', width: 34, textAlign: 'right' }}>
+                {formatDuration(effectiveDuration)}
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : (
       <div
         style={{
           position: 'relative',
@@ -1103,6 +2114,9 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
         >
           {!isMobile && (
             <div
+              key={currentTrack?.id ?? 'none'}
+              ref={coverGlowRef}
+              className="track-swap"
               style={{
                 width: '100%',
                 aspectRatio: '1 / 1',
@@ -1110,15 +2124,30 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                 overflow: 'hidden',
                 boxShadow: '0 28px 70px rgba(0, 0, 0, 0.65), 0 0 48px var(--accent-soft)',
                 border: '1px solid rgba(255, 255, 255, 0.12)',
-                transition: 'box-shadow 0.45s ease',
+                transition: 'box-shadow 0.2s ease, transform 0.12s ease',
               }}
             >
-              <CoverArt
-                src={coverUrlLarge}
-                alt={currentTrack?.title ?? 'No track'}
-                className="w-full h-full"
-                rounded="18px"
-              />
+              {coverVideoActive && videoSrc ? (
+                <HlsVideo
+                  videoRef={videoRef}
+                  src={videoSrc}
+                  isHls={isHlsVideoEntry(videoEntry)}
+                  isImage={isAnimatedImageEntry(videoEntry)}
+                  alt={currentTrack?.title ?? 'Album cover'}
+                  autoPlay={isPlaying}
+                  loop={Boolean(videoEntry?.loop)}
+                  onVideoError={(msg) => setVideoError(msg)}
+                  className="w-full h-full"
+                  style={{ objectFit: 'cover', display: 'block', borderRadius: 18 }}
+                />
+              ) : (
+                <CoverArt
+                  src={coverUrlLarge}
+                  alt={currentTrack?.title ?? 'No track'}
+                  className="w-full h-full"
+                  rounded="18px"
+                />
+              )}
             </div>
           )}
 
@@ -1201,8 +2230,10 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                 </div>
 
                 <button
+                  key={`fs-star-${currentTrack.id}-${isStarred ? 1 : 0}`}
                   onClick={() => toggleStarSong(currentTrack)}
                   title={isStarred ? 'Remove from Favorites' : 'Add to Favorites'}
+                  className={isStarred ? 'heart-pop sonora-btn' : 'sonora-btn'}
                   style={{
                     background: 'rgba(255, 255, 255, 0.06)',
                     border: '1px solid var(--border-subtle)',
@@ -1284,6 +2315,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                 <button
                   onClick={togglePlay}
                   title={isPlaying ? 'Pause' : 'Play'}
+                  className={isPlaying ? 'sonora-btn play-btn-playing' : 'sonora-btn'}
                   style={{
                     width: 52,
                     height: 52,
@@ -1390,17 +2422,21 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
           {!currentTrack ? (
             <div style={emptyLyricsStyle}>
               <Music2 size={42} style={{ opacity: 0.45 }} />
-              <span>Start playing a song to display fullscreen lyrics.</span>
+              <span>{t('Start playing a song to display fullscreen lyrics.')}</span>
             </div>
           ) : lyricsLoading ? (
             <div style={emptyLyricsStyle}>
               <Loader2 size={28} className="spin" />
-              <span>Loading lyrics from Navidrome...</span>
+              <span>{t('Loading lyrics from Navidrome...')}</span>
             </div>
           ) : !lyrics || lyrics.line.length === 0 ? (
             <div style={emptyLyricsStyle}>
               <Music2 size={42} style={{ opacity: 0.45 }} />
-              <span>No lyrics found for &ldquo;{currentTrack.title}&rdquo;.</span>
+              <span>
+                {lang === 'ru'
+                  ? `Текст не найден для «${currentTrack.title}».`
+                  : `No lyrics found for “${currentTrack.title}”.`}
+              </span>
             </div>
           ) : (
             renderLyricsRows(desktopFontSize, lyrics.synced ? 18 : 12)
@@ -1408,6 +2444,23 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
           </div>
         </div>
       </div>
+      )}
+      {visualizerOn && (
+        <canvas
+          ref={visualizerCanvasRef}
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            width: '100%',
+            height: isMobile ? 76 : 112,
+            pointerEvents: 'none',
+            zIndex: 1,
+            opacity: 0.72,
+          }}
+        />
+      )}
       </>
       )}
     </div>

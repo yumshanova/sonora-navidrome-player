@@ -1,5 +1,14 @@
 import { DEFAULT_EQUALIZER } from '../audio/equalizer';
-import type { AppSettings, FullscreenLyricsSettings, ServerConfig } from '../types/subsonic';
+import type { AppSettings, FullscreenLyricsSettings, LastfmSettings, ServerConfig } from '../types/subsonic';
+
+export const DEFAULT_LASTFM: LastfmSettings = {
+  enabled: true,
+  apiKey: '',
+  apiSecret: '',
+  sessionKey: '',
+  username: '',
+  loveSync: true,
+};
 
 export const DEFAULT_FULLSCREEN_LYRICS: FullscreenLyricsSettings = {
   fontSize: 'medium',
@@ -14,18 +23,27 @@ export const DEFAULT_FULLSCREEN_LYRICS: FullscreenLyricsSettings = {
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  language:
+    typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('ru')
+      ? 'ru'
+      : 'en',
   minimizeToTray: false,
   transcodeBitRate: 0,
   scrobbleEnabled: true,
   discordRpcEnabled: true,
   dynamicTheme: true,
   gapless: true,
+  autoplay: true,
+  replayGainEnabled: false,
+  replayGainMode: 'track',
+  playbackRate: 1,
   crossfadeSeconds: 0,
   zoomLevel: 100,
   volume: 0.85,
   equalizer: DEFAULT_EQUALIZER,
   fullscreenLyrics: DEFAULT_FULLSCREEN_LYRICS,
   geminiApiKey: '',
+  lastfm: DEFAULT_LASTFM,
 };
 
 interface PersistedPayload {
@@ -39,6 +57,9 @@ declare global {
       isElectron: boolean;
       loadConfig: () => Promise<PersistedPayload>;
       saveConfig: (data: PersistedPayload) => Promise<boolean>;
+      findLocalAlbumCover?: (
+        trackPath: string
+      ) => Promise<{ name: string; mimeType: string; bytes: Uint8Array } | null>;
       updatePlayerState: (state: {
         title?: string;
         artist?: string;
@@ -51,6 +72,7 @@ declare global {
       onNavCommand?: (callback: (dir: 'back' | 'forward') => void) => () => void;
       setTitlebarColor?: (color: string) => void;
       setZoomFactor?: (factor: number) => void;
+      setMiniMode?: (enabled: boolean) => void;
     };
   }
 }

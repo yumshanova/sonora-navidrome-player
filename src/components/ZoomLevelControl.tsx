@@ -1,4 +1,5 @@
 import React from 'react';
+import { useI18n } from '../i18n';
 
 const ZOOM_STEPS = [70, 80, 90, 100, 110, 120, 130] as const;
 
@@ -8,6 +9,7 @@ interface ZoomLevelControlProps {
 }
 
 export const ZoomLevelControl: React.FC<ZoomLevelControlProps> = ({ value, onChange }) => {
+  const { t } = useI18n();
   return (
     <div
       style={{
@@ -30,7 +32,7 @@ export const ZoomLevelControl: React.FC<ZoomLevelControlProps> = ({ value, onCha
       >
         <div style={{ gridColumn: '1', display: 'flex', justifyContent: 'center' }}>
           <DensityPreview
-            label="Dense"
+            label={t('Dense')}
             active={value <= 80}
             onClick={() => onChange(70)}
             variant="dense"
@@ -38,7 +40,7 @@ export const ZoomLevelControl: React.FC<ZoomLevelControlProps> = ({ value, onCha
         </div>
         <div style={{ gridColumn: '4', display: 'flex', justifyContent: 'center' }}>
           <DensityPreview
-            label="Default"
+            label={t('Default')}
             active={value >= 90 && value <= 110}
             onClick={() => onChange(100)}
             variant="default"
@@ -46,7 +48,7 @@ export const ZoomLevelControl: React.FC<ZoomLevelControlProps> = ({ value, onCha
         </div>
         <div style={{ gridColumn: '7', display: 'flex', justifyContent: 'center' }}>
           <DensityPreview
-            label="Spacious"
+            label={t('Spacious')}
             active={value >= 120}
             onClick={() => onChange(130)}
             variant="spacious"

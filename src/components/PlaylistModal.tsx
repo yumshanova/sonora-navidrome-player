@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { ListPlus, Plus, X } from 'lucide-react';
 import { SubsonicClient } from '../api/subsonic';
+import { ruPlural, useI18n } from '../i18n';
 import type { SubsonicPlaylist, SubsonicSong } from '../types/subsonic';
 
 interface PlaylistModalProps {
   client: SubsonicClient;
-  song: SubsonicSong | null;
+  song: SubsonicSong | SubsonicSong[] | null;
   onClose: () => void;
   onAdded: (message: string) => void;
 }
@@ -16,29 +17,49 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
   onClose,
   onAdded,
 }) => {
+  const { lang, t } = useI18n();
   const [playlists, setPlaylists] = useState<SubsonicPlaylist[]>([]);
   const [newName, setNewName] = useState('');
   const [loading, setLoading] = useState(true);
 
+  const songs = Array.isArray(song) ? song : song ? [song] : [];
+  const hasSongs = songs.length > 0;
+
   useEffect(() => {
-    if (!song) return;
+    if (!hasSongs) return;
     setLoading(true);
     client
       .getPlaylists()
       .then(setPlaylists)
       .catch(() => setPlaylists([]))
       .finally(() => setLoading(false));
-  }, [client, song]);
+  }, [client, hasSongs, songs.length]);
 
-  if (!song) return null;
+  if (!hasSongs) return null;
+
+  const songIds = songs.map((s) => s.id);
+  const labelText =
+    songs.length === 1
+      ? songs[0].title
+      : lang === 'ru'
+      ? `Выбрано ${songs.length} ${ruPlural(songs.length, 'трек', 'трека', 'треков')}`
+      : `${songs.length} selected tracks`;
 
   const handleAdd = async (playlist: SubsonicPlaylist) => {
     try {
-      await client.addSongsToPlaylist(playlist.id, [song.id]);
-      onAdded(`Added "${song.title}" to ${playlist.name}`);
+      await client.addSongsToPlaylist(playlist.id, songIds);
+      onAdded(
+        songs.length === 1
+          ? lang === 'ru'
+            ? `Добавлено «${songs[0].title}» в ${playlist.name}`
+            : `Added "${songs[0].title}" to ${playlist.name}`
+          : lang === 'ru'
+          ? `Добавлено ${songs.length} ${ruPlural(songs.length, 'трек', 'трека', 'треков')} в ${playlist.name}`
+          : `Added ${songs.length} tracks to ${playlist.name}`
+      );
       onClose();
     } catch {
-      onAdded('Failed to update playlist');
+      onAdded(t('Failed to update playlist'));
     }
   };
 
@@ -47,11 +68,19 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
     const trimmed = newName.trim();
     if (!trimmed) return;
     try {
-      await client.createPlaylist(trimmed, [song.id]);
-      onAdded(`Created "${trimmed}" with "${song.title}"`);
+      await client.createPlaylist(trimmed, songIds);
+      onAdded(
+        songs.length === 1
+          ? lang === 'ru'
+            ? `Создан «${trimmed}» с треком «${songs[0].title}»`
+            : `Created "${trimmed}" with "${songs[0].title}"`
+          : lang === 'ru'
+          ? `Создан «${trimmed}» (${songs.length} ${ruPlural(songs.length, 'трек', 'трека', 'треков')})`
+          : `Created "${trimmed}" with ${songs.length} tracks`
+      );
       onClose();
     } catch {
-      onAdded('Failed to create playlist');
+      onAdded(t('Failed to create playlist'));
     }
   };
 
@@ -88,9 +117,9 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Add to Playlist</h3>
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{t('Add to Playlist')}</h3>
             <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-secondary)' }}>
-              {song.title}
+              {labelText}
             </p>
           </div>
           <button
@@ -112,7 +141,7 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="New playlist name..."
+            placeholder={t('New playlist name...')}
             style={{
               flex: 1,
               height: 36,
@@ -142,18 +171,18 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
               gap: 6,
             }}
           >
-            <Plus size={15} /> Create
+            <Plus size={15} /> {t('Create')}
           </button>
         </form>
 
         <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
           {loading ? (
             <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Loading playlists...
+              {t('Loading playlists...')}
             </div>
           ) : playlists.length === 0 ? (
             <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              No playlists yet. Create one above!
+              {t('No playlists yet. Create one above!')}
             </div>
           ) : (
             playlists.map((pl) => (
@@ -178,7 +207,7 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
                   <span style={{ fontSize: 13, fontWeight: 500 }}>{pl.name}</span>
                 </div>
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  {pl.songCount ?? 0} tracks
+                  {pl.songCount ?? 0} {lang === 'ru' ? ruPlural(pl.songCount ?? 0, 'трек', 'трека', 'треков') : 'tracks'}
                 </span>
               </button>
             ))
