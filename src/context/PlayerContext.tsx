@@ -1245,7 +1245,7 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
     });
   }, [togglePlay, next, prev, seek]);
 
-  // Electron tray, Discord Rich Presence & global media keys
+  // Electron tray, Discord Rich Presence, Android MediaSession notification & global media keys
   useEffect(() => {
     const effectiveDur = duration || currentTrack?.duration || 0;
     const liveTime = audioRef.current?.currentTime ?? currentTime;
@@ -1257,30 +1257,114 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       currentTime: liveTime,
       isPlaying,
     });
+
+    const androidBridge = (
+      window as Window & {
+        sonoraAndroid?: {
+          updateMediaState: (
+            title: string,
+            artist: string,
+            album: string,
+            artworkUrl: string,
+            durationSec: number,
+            currentTimeSec: number,
+            isPlaying: boolean
+          ) => void;
+          clearMediaState: () => void;
+        };
+      }
+    ).sonoraAndroid;
+
+    if (androidBridge) {
+      if (!currentTrack || !client) {
+        androidBridge.clearMediaState();
+      } else {
+        const coverUrl = client.getCoverArtUrl(currentTrack.coverArt, 512) ?? '';
+        androidBridge.updateMediaState(
+          currentTrack.title,
+          currentTrack.artist ?? 'Unknown Artist',
+          currentTrack.album ?? '',
+          coverUrl,
+          effectiveDur,
+          liveTime,
+          isPlaying
+        );
+      }
+    }
+
+    if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession && currentTrack && effectiveDur > 0) {
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: effectiveDur,
+          playbackRate,
+          position: Math.max(0, Math.min(liveTime, effectiveDur)),
+        });
+      } catch {
+        // Ignore invalid position state on unsupported platforms
+      }
+    }
   }, [
+    client,
     currentTrack?.id,
     currentTrack?.title,
     currentTrack?.artist,
     currentTrack?.album,
+    currentTrack?.coverArt,
     currentTrack?.duration,
     duration,
     isPlaying,
+    playbackRate,
     seekSeq,
   ]);
 
   useEffect(() => {
-    if (!window.sonoraDesktop) return;
-    return window.sonoraDesktop.onMediaCommand((cmd) => {
-      if (cmd === 'toggle') togglePlay();
-      else if (cmd === 'next') next();
-      else if (cmd === 'prev') prev();
-      else if (cmd === 'stop' && audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.currentTime = 0;
+    const handleMediaCommand = (
+      cmd: 'toggle' | 'play' | 'pause' | 'next' | 'prev' | 'stop' | 'seek',
+      seekSec?: number
+    ) => {
+      const audio = audioRef.current;
+      if (cmd === 'toggle') {
+        togglePlay();
+      } else if (cmd === 'play') {
+        if (audio && currentTrack && audio.paused) {
+          ensureAudioGraph();
+          audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+        }
+      } else if (cmd === 'pause') {
+        if (audio && !audio.paused) {
+          if (transitioningRef.current) cancelTransition(true);
+          audio.pause();
+          setIsPlaying(false);
+        }
+      } else if (cmd === 'next') {
+        next();
+      } else if (cmd === 'prev') {
+        prev();
+      } else if (cmd === 'seek' && typeof seekSec === 'number' && seekSec >= 0) {
+        seek(seekSec);
+      } else if (cmd === 'stop' && audio) {
+        if (transitioningRef.current) cancelTransition(true);
+        audio.pause();
+        audio.currentTime = 0;
+        setCurrentTime(0);
         setIsPlaying(false);
       }
+    };
+
+    const win = window as Window & {
+      __sonoraMediaCommand?: (cmd: 'toggle' | 'play' | 'pause' | 'next' | 'prev' | 'stop' | 'seek', seekSec?: number) => void;
+    };
+    win.__sonoraMediaCommand = handleMediaCommand;
+
+    const unsubDesktop = window.sonoraDesktop?.onMediaCommand((cmd) => {
+      handleMediaCommand(cmd);
     });
-  }, [togglePlay, next, prev]);
+
+    return () => {
+      delete win.__sonoraMediaCommand;
+      unsubDesktop?.();
+    };
+  }, [togglePlay, next, prev, seek, currentTrack, ensureAudioGraph, cancelTransition]);
 
   const playQueue = useCallback(
     (songs: SubsonicSong[], startIndex = 0) => {

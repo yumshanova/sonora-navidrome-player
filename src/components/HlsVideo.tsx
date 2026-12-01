@@ -30,7 +30,7 @@ export const HlsVideo: React.FC<HlsVideoProps> = ({
     const video = elRef.current;
     if (!video || !src) return;
 
-    const shouldUseHls = isHls || src.toLowerCase().includes('.m3u8');
+    const shouldUseHls = isHls || /\.(m3u8|m3u)(\?|$)/i.test(src);
     let hls: Hls | null = null;
 
     if (shouldUseHls && Hls.isSupported()) {
@@ -105,7 +105,7 @@ export const HlsVideo: React.FC<HlsVideoProps> = ({
       style={style}
       onError={(e) => {
         onError?.(e);
-        if (!isHls && !src.toLowerCase().includes('.m3u8')) {
+        if (!isHls && !/\.(m3u8|m3u)(\?|$)/i.test(src)) {
           onVideoError?.('Could not decode this video format in the built-in player.');
         }
       }}

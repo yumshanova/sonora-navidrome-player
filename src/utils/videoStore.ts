@@ -31,8 +31,8 @@ export function isHlsVideoEntry(entry: TrackVideoEntry | null | undefined): bool
   const url = entry.url?.toLowerCase() ?? '';
   const mime = entry.mimeType?.toLowerCase() ?? '';
   return (
-    name.endsWith('.m3u8') ||
-    url.includes('.m3u8') ||
+    /\.(m3u8|m3u)$/i.test(name) ||
+    /\.(m3u8|m3u)(\?|$)/i.test(url) ||
     mime.includes('mpegurl') ||
     mime.includes('apple.mpegurl')
   );
@@ -115,17 +115,23 @@ export async function getTrackVideo(trackId: string): Promise<TrackVideoEntry | 
   return getVideoByKey(trackId);
 }
 
+export interface AlbumCoverLookupClient {
+  baseUrl: string;
+  getAlbum?: (id: string) => Promise<{ songs: Array<{ path?: string }> }>;
+}
+
 export async function resolveVideoForTrack(
   trackId?: string | null,
   albumId?: string | null,
-  sampleTrackPath?: string
+  sampleTrackPath?: string,
+  client?: AlbumCoverLookupClient | null
 ): Promise<TrackVideoEntry | null> {
   if (trackId) {
     const trackEntry = await getVideoByKey(makeVideoStorageKey('track', trackId)).catch(() => null);
     if (trackEntry) return trackEntry;
   }
   if (albumId) {
-    const albumEntry = await resolveOrDiscoverAlbumCover(albumId, sampleTrackPath).catch(
+    const albumEntry = await resolveOrDiscoverAlbumCover(albumId, sampleTrackPath, client).catch(
       () => null
     );
     if (albumEntry) return albumEntry;
@@ -157,7 +163,7 @@ export async function saveVideoFile(
   const key = makeVideoStorageKey(scope, targetId);
   const existing = await getVideoByKey(key).catch(() => null);
   const lower = file.name.toLowerCase();
-  const isM3u8 = lower.endsWith('.m3u8');
+  const isM3u8 = /\.(m3u8|m3u)$/i.test(lower);
   const mime =
     file.type ||
     (isM3u8
@@ -186,21 +192,66 @@ export async function saveVideoFile(
   return putTrackVideo(entry);
 }
 
-const folderCheckedAlbums = new Set<string>();
+const folderMissExpiry = new Map<string, number>();
 
 export async function resolveOrDiscoverAlbumCover(
   albumId: string,
-  sampleTrackPath?: string
+  sampleTrackPath?: string,
+  client?: AlbumCoverLookupClient | null
 ): Promise<TrackVideoEntry | null> {
   const existing = await getVideoByKey(makeVideoStorageKey('album', albumId)).catch(() => null);
   if (existing) return existing;
-  if (!sampleTrackPath || folderCheckedAlbums.has(albumId)) return null;
-  folderCheckedAlbums.add(albumId);
-  const found = await window.sonoraDesktop?.findLocalAlbumCover?.(sampleTrackPath);
-  if (!found || !found.bytes) return null;
-  const bytesCopy = new Uint8Array(found.bytes);
-  const file = new File([bytesCopy], found.name, { type: found.mimeType });
-  return saveVideoFile('album', albumId, file, 'cover');
+
+  const missUntil = folderMissExpiry.get(albumId) ?? 0;
+  if (Date.now() < missUntil) return null;
+
+  let resolvedPath = sampleTrackPath;
+  if (!resolvedPath && client?.getAlbum) {
+    try {
+      const albumRes = await client.getAlbum(albumId);
+      resolvedPath = albumRes.songs.find((s) => Boolean(s.path))?.path;
+    } catch {
+      // ignore
+    }
+  }
+  if (!resolvedPath) return null;
+
+  const found = await window.sonoraDesktop?.findLocalAlbumCover?.(resolvedPath);
+  if (found && found.bytes) {
+    folderMissExpiry.delete(albumId);
+    const bytesCopy = new Uint8Array(found.bytes);
+    const file = new File([bytesCopy], found.name, { type: found.mimeType });
+    return saveVideoFile('album', albumId, file, 'cover');
+  }
+
+  // Fallback to Sonora server animated cover endpoint (Android, Web, and remote desktop clients)
+  if (client?.baseUrl) {
+    try {
+      const endpoint = `${client.baseUrl}/rest/sonoraAlbumCover?path=${encodeURIComponent(
+        resolvedPath
+      )}&origin=${encodeURIComponent(client.baseUrl)}`;
+      const res = await fetch(endpoint, { method: 'GET' });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 0) {
+          const headerName = res.headers.get('X-Sonora-Cover-Name');
+          const fileName = headerName ? decodeURIComponent(headerName) : 'cover.m3u8';
+          const mime =
+            res.headers.get('Content-Type')?.split(';')[0].trim() ||
+            blob.type ||
+            'application/vnd.apple.mpegurl';
+          const file = new File([blob], fileName, { type: mime });
+          folderMissExpiry.delete(albumId);
+          return saveVideoFile('album', albumId, file, 'cover');
+        }
+      }
+    } catch {
+      // Ignore if remote server does not expose sonoraAlbumCover
+    }
+  }
+
+  folderMissExpiry.set(albumId, Date.now() + 30_000);
+  return null;
 }
 
 export async function saveVideoUrl(
@@ -222,7 +273,7 @@ export async function saveVideoUrl(
   } catch {
     // keep raw label
   }
-  const isM3u8 = clean.toLowerCase().includes('.m3u8');
+  const isM3u8 = /\.(m3u8|m3u)(\?|$)/i.test(clean);
   const entry: TrackVideoEntry = {
     trackId: key,
     scope,

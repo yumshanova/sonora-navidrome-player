@@ -196,7 +196,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
     const samplePath = songs[0]?.path;
 
     const loadAnimCover = () => {
-      resolveOrDiscoverAlbumCover(albumId, samplePath)
+      resolveOrDiscoverAlbumCover(albumId, samplePath, client)
         .then((entry) => {
           if (!active) return;
           setAnimEntry(entry);
@@ -226,7 +226,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
       window.removeEventListener(VIDEO_UPDATED_EVENT, loadAnimCover);
       if (objUrl) URL.revokeObjectURL(objUrl);
     };
-  }, [albumId, songs]);
+  }, [albumId, songs, client]);
 
   const handleAttachAlbumCover = async (file: File | undefined) => {
     if (!file) return;
@@ -337,7 +337,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
                 f.type.startsWith('video/') ||
                 f.type.startsWith('image/') ||
                 f.type.includes('mpegurl') ||
-                /\.(mp4|webm|mov|m4v|m3u8|gif|webp|apng)$/i.test(f.name)
+                /\.(mp4|webm|mov|m4v|m3u8|m3u|gif|webp|apng)$/i.test(f.name)
             );
             if (file) {
               e.preventDefault();
@@ -359,7 +359,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
           <input
             ref={animInputRef}
             type="file"
-            accept="video/mp4,video/webm,video/quicktime,application/vnd.apple.mpegurl,application/x-mpegurl,image/gif,image/webp,.mp4,.webm,.mov,.m4v,.m3u8,.gif,.webp"
+            accept="video/mp4,video/webm,video/quicktime,application/vnd.apple.mpegurl,application/x-mpegurl,image/gif,image/webp,.mp4,.webm,.mov,.m4v,.m3u8,.m3u,.gif,.webp"
             style={{ display: 'none' }}
             onChange={(e) => {
               const f = e.target.files?.[0];

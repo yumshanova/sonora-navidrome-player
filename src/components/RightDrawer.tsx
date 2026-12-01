@@ -160,7 +160,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
     }
 
     const loadCoverVideo = () => {
-      resolveVideoForTrack(currentTrack.id, currentTrack.albumId, currentTrack.path)
+      resolveVideoForTrack(currentTrack.id, currentTrack.albumId, currentTrack.path, client)
         .then((entry) => {
           if (!active) return;
           if (!entry || entry.mode !== 'cover') {
@@ -195,7 +195,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
       window.removeEventListener(VIDEO_UPDATED_EVENT, loadCoverVideo);
       if (objUrl) URL.revokeObjectURL(objUrl);
     };
-  }, [currentTrack?.id, currentTrack?.albumId]);
+  }, [currentTrack?.id, currentTrack?.albumId, client]);
 
   useEffect(() => {
     setSongSummary(getCachedSongSummary(currentTrack?.id));

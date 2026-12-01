@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
+  Check,
   ChevronDown,
   Film,
   Heart,
@@ -8,11 +9,12 @@ import {
   Link2,
   ListMusic,
   Loader2,
-  Maximize2,
   Minimize2,
+  MoreVertical,
   Music2,
   Pause,
   Play,
+  Plus,
   Repeat,
   Repeat1,
   RotateCw,
@@ -55,7 +57,7 @@ import {
   type VideoDisplayMode,
   type VideoScope,
 } from '../utils/videoStore';
-import type { FullscreenLyricsSettings, LyricsWord } from '../types/subsonic';
+import type { FullscreenLyricsSettings, LyricsWord, SubsonicAlbumID3, SubsonicArtistInfo } from '../types/subsonic';
 import { CoverArt } from './CoverArt';
 import { HlsVideo } from './HlsVideo';
 
@@ -84,6 +86,11 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
   const { lang, t } = useI18n();
   const desktop = isDesktopApp();
   const [mobileLyricsExpanded, setMobileLyricsExpanded] = useState(false);
+  const [mobileScrolled, setMobileScrolled] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileArtistReleases, setMobileArtistReleases] = useState<SubsonicAlbumID3[]>([]);
+  const [mobileArtistInfo, setMobileArtistInfo] = useState<SubsonicArtistInfo | null>(null);
+  const [mobileAlbumLabel, setMobileAlbumLabel] = useState('');
   const mobileTouchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [summaryData, setSummaryData] = useState<SongSummaryResult | null>(null);
@@ -173,7 +180,58 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
     setTransformError(null);
     setTransformLoading(false);
     setVideoError(null);
+    setMobileScrolled(false);
+    setMobileMenuOpen(false);
   }, [currentTrack?.id]);
+
+  useEffect(() => {
+    if (!isMobile || !currentTrack) {
+      setMobileArtistReleases([]);
+      setMobileArtistInfo(null);
+      setMobileAlbumLabel('');
+      return;
+    }
+    let cancelled = false;
+    setMobileArtistReleases([]);
+    setMobileArtistInfo(null);
+    setMobileAlbumLabel('');
+
+    if (currentTrack.artistId) {
+      client
+        .getArtist(currentTrack.artistId)
+        .then((res) => {
+          if (cancelled) return;
+          const sorted = [...(res.albums ?? [])].sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+          setMobileArtistReleases(sorted.slice(0, 10));
+        })
+        .catch(() => {});
+      client
+        .getArtistInfo(currentTrack.artistId)
+        .then((info) => {
+          if (!cancelled) setMobileArtistInfo(info);
+        })
+        .catch(() => {});
+    }
+
+    if (currentTrack.albumId) {
+      client
+        .getAlbum(currentTrack.albumId)
+        .then((res) => {
+          if (cancelled) return;
+          const label =
+            res.album?.recordLabels?.[0]?.name ||
+            res.album?.label ||
+            res.album?.copyright ||
+            '';
+          setMobileAlbumLabel(label);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [client, isMobile, currentTrack?.id, currentTrack?.artistId, currentTrack?.albumId]);
 
   // Load saved local music video / animated cover / HLS playlist for track or album
   useEffect(() => {
@@ -186,7 +244,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
     }
 
     const loadResolved = () => {
-      resolveVideoForTrack(currentTrack.id, currentTrack.albumId, currentTrack.path)
+      resolveVideoForTrack(currentTrack.id, currentTrack.albumId, currentTrack.path, client)
         .then((entry) => {
           if (!active) return;
           setVideoEntry(entry);
@@ -229,13 +287,21 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
       window.removeEventListener(VIDEO_UPDATED_EVENT, onUpdated);
       if (createdObjUrl) URL.revokeObjectURL(createdObjUrl);
     };
-  }, [currentTrack?.id, currentTrack?.albumId]);
+  }, [currentTrack?.id, currentTrack?.albumId, client]);
 
   // Keep <video> playback and timeline synchronized with Navidrome audio
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid || !videoSrc || !videoEnabled) return;
     vid.playbackRate = playbackRate;
+    if (videoEntry?.mode === 'cover' && videoEntry?.loop) {
+      if (isPlaying) {
+        if (vid.paused) void vid.play().catch(() => {});
+      } else if (!vid.paused) {
+        vid.pause();
+      }
+      return;
+    }
     const rawTarget = currentTime + (videoEntry?.offsetMs ?? 0) / 1000;
     if (rawTarget < 0) {
       if (vid.currentTime !== 0) vid.currentTime = 0;
@@ -823,7 +889,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
         const file = Array.from(e.dataTransfer.files ?? []).find((f) =>
           f.type.startsWith('video/') ||
           f.type.includes('mpegurl') ||
-          /\.(mp4|webm|mov|m4v|mkv|m3u8)$/i.test(f.name)
+          /\.(mp4|webm|mov|m4v|mkv|m3u8|m3u)$/i.test(f.name)
         );
         if (file && currentTrack) {
           e.preventDefault();
@@ -844,7 +910,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
       <input
         ref={videoInputRef}
         type="file"
-        accept="video/mp4,video/webm,video/quicktime,application/vnd.apple.mpegurl,application/x-mpegurl,image/gif,image/webp,.mp4,.webm,.mov,.m4v,.mkv,.m3u8,.gif,.webp"
+        accept="video/mp4,video/webm,video/quicktime,application/vnd.apple.mpegurl,application/x-mpegurl,image/gif,image/webp,.mp4,.webm,.mov,.m4v,.mkv,.m3u8,.m3u,.gif,.webp"
         style={{ display: 'none' }}
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -1219,6 +1285,9 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
       {/* Spotify-style Mobile Now Playing / Expandable Lyrics */}
       {isMobile ? (
         <div
+          onClick={() => {
+            if (mobileMenuOpen) setMobileMenuOpen(false);
+          }}
           style={{
             position: 'relative',
             zIndex: 2,
@@ -1226,86 +1295,373 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
             minHeight: 0,
             display: 'flex',
             flexDirection: 'column',
-            padding: 'calc(10px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom))',
-            gap: 14,
+            background: fullScreenVideoActive
+              ? 'transparent'
+              : mobileLyricsExpanded
+              ? `linear-gradient(180deg, ${palette.primary} 0%, ${palette.dark} 100%)`
+              : `linear-gradient(180deg, ${palette.dark} 0%, rgba(12, 16, 24, 0.96) 54%, #07090e 100%)`,
           }}
         >
-          {/* Mobile Top Header (swipe down to collapse/close) */}
-          <div
-            onTouchStart={(e) => {
-              const t0 = e.touches[0];
-              if (t0) mobileTouchStartRef.current = { x: t0.clientX, y: t0.clientY };
-            }}
-            onTouchEnd={(e) => {
-              const start = mobileTouchStartRef.current;
-              mobileTouchStartRef.current = null;
-              const t0 = e.changedTouches[0];
-              if (!start || !t0) return;
-              if (t0.clientY - start.y > 54 && Math.abs(t0.clientX - start.x) < 48) {
-                if (mobileLyricsExpanded) setMobileLyricsExpanded(false);
-                else onClose();
-              }
-            }}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}
-          >
-            <button
-              onClick={() => (mobileLyricsExpanded ? setMobileLyricsExpanded(false) : onClose())}
-              style={ctrlBtn('#f8fafc')}
-              title={t('Back')}
+          {/* Mobile Header: Expanded Lyrics, Sticky Mini-Bar on Scroll, or Default Now Playing Header */}
+          {mobileLyricsExpanded ? (
+            <div
+              onTouchStart={(e) => {
+                const t0 = e.touches[0];
+                if (t0) mobileTouchStartRef.current = { x: t0.clientX, y: t0.clientY };
+              }}
+              onTouchEnd={(e) => {
+                const start = mobileTouchStartRef.current;
+                mobileTouchStartRef.current = null;
+                const t0 = e.changedTouches[0];
+                if (!start || !t0) return;
+                if (t0.clientY - start.y > 54 && Math.abs(t0.clientX - start.x) < 48) {
+                  setMobileLyricsExpanded(false);
+                }
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexShrink: 0,
+                padding: 'calc(10px + env(safe-area-inset-top)) 16px 10px',
+              }}
             >
-              <ChevronDown size={24} />
-            </button>
-
-            <div style={{ textAlign: 'center', minWidth: 0, flex: 1, padding: '0 8px' }}>
-              <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.09em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
-                {mobileLyricsExpanded
-                  ? currentTrack?.title ?? (lang === 'ru' ? 'Текст песни' : 'Lyrics')
-                  : lang === 'ru'
-                  ? 'Сейчас играет'
-                  : 'Playing from album'}
+              <button
+                onClick={() => setMobileLyricsExpanded(false)}
+                style={ctrlBtn('#ffffff')}
+                title={t('Back')}
+              >
+                <ChevronDown size={24} />
+              </button>
+              <div style={{ textAlign: 'center', minWidth: 0, flex: 1, padding: '0 8px' }}>
+                <div
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: '#ffffff',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {currentTrack?.title ?? (lang === 'ru' ? 'Текст песни' : 'Lyrics')}
+                </div>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 500,
+                    color: 'rgba(255,255,255,0.75)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {currentTrack?.artist ?? ''}
+                </div>
               </div>
-              <div
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMobileMenuOpen((v) => !v);
+                }}
+                style={ctrlBtn('#ffffff')}
+                title={t('More')}
+              >
+                <MoreVertical size={20} />
+              </button>
+            </div>
+          ) : mobileScrolled && currentTrack ? (
+            /* Spotify Sticky Mini-Header When Scrolled Down */
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexShrink: 0,
+                padding: 'calc(10px + env(safe-area-inset-top)) 16px 10px',
+                background: `linear-gradient(180deg, ${palette.dark} 0%, rgba(11, 14, 22, 0.94) 100%)`,
+                borderBottom: '1px solid rgba(255,255,255,0.06)',
+              }}
+            >
+              <button onClick={onClose} style={ctrlBtn('#ffffff')} title={t('Back')}>
+                <ChevronDown size={22} />
+              </button>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div
+                  style={{
+                    fontSize: 14,
+                    fontWeight: 700,
+                    color: '#ffffff',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {currentTrack.title}
+                  <span style={{ fontWeight: 500, color: 'rgba(255,255,255,0.7)' }}>
+                    {` • ${currentTrack.artist ?? 'Unknown Artist'}`}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: '#1ed760',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    marginTop: 1,
+                  }}
+                >
+                  {qualityBadge || currentTrack.album || 'Navidrome'}
+                </div>
+              </div>
+              <button
+                onClick={() => toggleStarSong(currentTrack)}
+                title={isStarred ? t('Remove from Liked') : t('Save to Liked')}
                 style={{
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: '#f8fafc',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
+                  width: 28,
+                  height: 28,
+                  borderRadius: '50%',
+                  border: isStarred ? 'none' : '1.8px solid rgba(255,255,255,0.85)',
+                  background: isStarred ? '#1ed760' : 'transparent',
+                  color: isStarred ? '#07090e' : '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  flexShrink: 0,
                 }}
               >
-                {mobileLyricsExpanded
-                  ? currentTrack?.artist ?? ''
-                  : currentTrack?.album ?? 'Navidrome'}
-              </div>
+                {isStarred ? <Check size={16} strokeWidth={2.8} /> : <Plus size={16} strokeWidth={2.4} />}
+              </button>
+              <button onClick={togglePlay} style={ctrlBtn('#ffffff')} title={isPlaying ? t('Pause') : t('Play')}>
+                {isLoading ? (
+                  <Loader2 size={20} className="spin" />
+                ) : isPlaying ? (
+                  <Pause size={22} fill="currentColor" />
+                ) : (
+                  <Play size={22} fill="currentColor" />
+                )}
+              </button>
             </div>
+          ) : (
+            /* Default Spotify Mobile Header */
+            <div
+              onTouchStart={(e) => {
+                const t0 = e.touches[0];
+                if (t0) mobileTouchStartRef.current = { x: t0.clientX, y: t0.clientY };
+              }}
+              onTouchEnd={(e) => {
+                const start = mobileTouchStartRef.current;
+                mobileTouchStartRef.current = null;
+                const t0 = e.changedTouches[0];
+                if (!start || !t0) return;
+                if (t0.clientY - start.y > 54 && Math.abs(t0.clientX - start.x) < 48) {
+                  onClose();
+                }
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexShrink: 0,
+                padding: 'calc(10px + env(safe-area-inset-top)) 16px 6px',
+              }}
+            >
+              <button onClick={onClose} style={ctrlBtn('#f8fafc')} title={t('Back')}>
+                <ChevronDown size={24} />
+              </button>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <div
+                onClick={() => {
+                  if (currentTrack?.albumId) {
+                    onClose();
+                    onAlbumClick(currentTrack.albumId);
+                  }
+                }}
+                style={{ textAlign: 'center', minWidth: 0, flex: 1, padding: '0 8px', cursor: currentTrack?.albumId ? 'pointer' : 'default' }}
+              >
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 500,
+                    letterSpacing: '0.03em',
+                    color: 'rgba(255,255,255,0.72)',
+                  }}
+                >
+                  {lang === 'ru' ? 'Из альбома' : 'Playing from album'}
+                </div>
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    color: '#ffffff',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {currentTrack?.album ?? 'Navidrome'}
+                </div>
+              </div>
+
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMobileMenuOpen((v) => !v);
+                }}
+                style={ctrlBtn('#f8fafc')}
+                title={t('More')}
+              >
+                <MoreVertical size={20} />
+              </button>
+            </div>
+          )}
+
+          {/* Mobile Quick Actions Popover Menu */}
+          {mobileMenuOpen && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: 'absolute',
+                top: 'calc(54px + env(safe-area-inset-top))',
+                right: 16,
+                zIndex: 40,
+                minWidth: 210,
+                borderRadius: 14,
+                background: 'rgba(18, 22, 32, 0.96)',
+                backdropFilter: 'blur(20px)',
+                border: '1px solid rgba(255,255,255,0.12)',
+                boxShadow: '0 18px 40px rgba(0,0,0,0.6)',
+                padding: 6,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+              }}
+            >
               {currentTrack && (
                 <button
-                  onClick={() => setVideoPanelOpen((v) => !v)}
-                  style={ctrlBtn(activeVideoPlaying ? 'var(--accent-bright)' : '#f8fafc')}
-                  title={t('Music Video')}
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setVideoPanelOpen((v) => !v);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: 'none',
+                    background: 'transparent',
+                    color: activeVideoPlaying ? 'var(--accent-bright)' : '#f8fafc',
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
                 >
-                  <Film size={18} />
+                  <Film size={17} />
+                  <span>{t('Music Video')}</span>
                 </button>
               )}
               {onOpenEqualizer && (
-                <button onClick={onOpenEqualizer} style={ctrlBtn('#f8fafc')} title="Equalizer">
-                  <Sliders size={18} />
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenEqualizer();
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#f8fafc',
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <Sliders size={17} />
+                  <span>{lang === 'ru' ? 'Эквалайзер' : 'Equalizer'}</span>
+                </button>
+              )}
+              {currentTrack && (
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void handleToggleSummary(false);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: 'none',
+                    background: 'transparent',
+                    color: summaryOpen ? 'var(--accent-bright)' : '#f8fafc',
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <Sparkles size={17} />
+                  <span>{lang === 'ru' ? 'ИИ-разбор трека' : 'AI Song Summary'}</span>
                 </button>
               )}
               {onOpenQueue && (
-                <button onClick={onOpenQueue} style={ctrlBtn('#f8fafc')} title="Queue">
-                  <ListMusic size={19} />
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenQueue();
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#f8fafc',
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <ListMusic size={17} />
+                  <span>{lang === 'ru' ? 'Очередь воспроизведения' : 'Play Queue'}</span>
                 </button>
               )}
             </div>
-          </div>
+          )}
 
           {!mobileLyricsExpanded ? (
-            /* Spotify Now Playing Main Screen */
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 18 }}>
+            /* Spotify Now Playing Scrollable Screen */
+            <div
+              onScroll={(e) => {
+                const nextScrolled = e.currentTarget.scrollTop > 290;
+                if (nextScrolled !== mobileScrolled) setMobileScrolled(nextScrolled);
+              }}
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: 'auto',
+                padding: '6px 20px calc(28px + env(safe-area-inset-bottom))',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 16,
+              }}
+            >
+              {/* Album Art (swipe left/right to skip, swipe down to close) */}
               <div
                 onTouchStart={(e) => {
                   const t0 = e.touches[0];
@@ -1326,12 +1682,14 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                   }
                 }}
                 style={{
-                  width: 'min(82vw, 336px)',
+                  width: '100%',
+                  maxWidth: 380,
                   aspectRatio: '1 / 1',
                   margin: '8px auto 0',
-                  borderRadius: 12,
+                  borderRadius: 10,
                   overflow: 'hidden',
-                  boxShadow: '0 22px 54px rgba(0, 0, 0, 0.65), 0 0 40px var(--accent-soft)',
+                  flexShrink: 0,
+                  boxShadow: '0 22px 54px rgba(0, 0, 0, 0.62)',
                 }}
               >
                 {coverVideoActive && videoSrc ? (
@@ -1345,21 +1703,57 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                     loop={Boolean(videoEntry?.loop)}
                     onVideoError={(msg) => setVideoError(msg)}
                     className="w-full h-full"
-                    style={{ objectFit: 'cover', display: 'block', borderRadius: 12 }}
+                    style={{ objectFit: 'cover', display: 'block', borderRadius: 10 }}
                   />
                 ) : (
                   <CoverArt
                     src={coverUrlLarge}
                     alt={currentTrack?.title ?? 'No track'}
                     className="w-full h-full"
-                    rounded="12px"
+                    rounded="10px"
                   />
                 )}
               </div>
 
               {currentTrack && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <>
+                  {/* Live Single-Line Lyric Ticker Below Artwork */}
+                  <div
+                    onClick={() => setMobileLyricsExpanded(true)}
+                    style={{
+                      minHeight: 24,
+                      display: 'flex',
+                      alignItems: 'center',
+                      cursor: 'pointer',
+                      marginTop: 2,
+                    }}
+                  >
+                    <div
+                      key={`${currentTrack.id}-${Math.max(0, activeLineIndex)}`}
+                      className="lyric-preview-slide"
+                      style={{
+                        fontSize: 15,
+                        fontWeight: 700,
+                        lineHeight: 1.35,
+                        color: 'rgba(255,255,255,0.92)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        width: '100%',
+                      }}
+                    >
+                      {lyrics?.line?.length
+                        ? lyrics.line[Math.max(0, activeLineIndex)]?.value || lyrics.line[0]?.value || ''
+                        : lyricsLoading
+                        ? lang === 'ru'
+                          ? 'Загрузка текста...'
+                          : 'Loading lyrics...'
+                        : ''}
+                    </div>
+                  </div>
+
+                  {/* Track Title, Artist & Spotify +/Check Button */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div
                         onClick={() => {
@@ -1369,12 +1763,14 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                           }
                         }}
                         style={{
-                          fontSize: 21,
-                          fontWeight: 700,
-                          color: '#fff',
+                          fontSize: 22,
+                          fontWeight: 800,
+                          letterSpacing: '-0.02em',
+                          color: '#ffffff',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
+                          cursor: currentTrack.albumId ? 'pointer' : 'default',
                         }}
                       >
                         {currentTrack.title}
@@ -1388,11 +1784,13 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                         }}
                         style={{
                           fontSize: 15,
-                          color: 'var(--text-secondary)',
+                          fontWeight: 500,
+                          color: 'rgba(255,255,255,0.72)',
                           marginTop: 2,
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
+                          cursor: currentTrack.artistId ? 'pointer' : 'default',
                         }}
                       >
                         {currentTrack.artist ?? 'Unknown Artist'}
@@ -1400,13 +1798,26 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                     </div>
                     <button
                       onClick={() => toggleStarSong(currentTrack)}
-                      style={ctrlBtn(isStarred ? 'var(--accent-bright)' : '#f8fafc')}
+                      title={isStarred ? t('Remove from Liked') : t('Save to Liked')}
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: '50%',
+                        border: isStarred ? 'none' : '2px solid rgba(255,255,255,0.85)',
+                        background: isStarred ? '#1ed760' : 'transparent',
+                        color: isStarred ? '#07090e' : '#ffffff',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
                     >
-                      <Heart size={22} fill={isStarred ? 'currentColor' : 'none'} />
+                      {isStarred ? <Check size={17} strokeWidth={2.8} /> : <Plus size={18} strokeWidth={2.4} />}
                     </button>
                   </div>
 
-                  {/* Scrubber */}
+                  {/* White Scrubber */}
                   <div>
                     <div style={{ position: 'relative', height: 18, display: 'flex', alignItems: 'center' }}>
                       <div
@@ -1416,7 +1827,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                           right: 0,
                           height: 4,
                           borderRadius: 999,
-                          background: 'rgba(255, 255, 255, 0.2)',
+                          background: 'rgba(255, 255, 255, 0.22)',
                           overflow: 'hidden',
                         }}
                       >
@@ -1433,26 +1844,44 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                         style={{ width: '100%', position: 'relative', zIndex: 2, margin: 0 }}
                       />
                     </div>
-                    <div className="tabular-nums" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-secondary)' }}>
+                    <div className="tabular-nums" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'rgba(255,255,255,0.68)' }}>
                       <span>{formatDuration(currentTime)}</span>
                       <span>{formatDuration(effectiveDuration)}</span>
                     </div>
                   </div>
 
                   {/* Spotify Transport Controls */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
-                    <button onClick={toggleShuffle} style={ctrlBtn(shuffle ? 'var(--accent-bright)' : 'var(--text-secondary)')}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 2px' }}>
+                    <button
+                      onClick={toggleShuffle}
+                      style={{
+                        ...ctrlBtn(shuffle ? '#1ed760' : 'rgba(255,255,255,0.72)'),
+                        position: 'relative',
+                      }}
+                    >
                       <Shuffle size={20} />
+                      {shuffle && (
+                        <span
+                          style={{
+                            position: 'absolute',
+                            bottom: 1,
+                            width: 4,
+                            height: 4,
+                            borderRadius: '50%',
+                            background: '#1ed760',
+                          }}
+                        />
+                      )}
                     </button>
                     <button onClick={prev} style={ctrlBtn('#ffffff')}>
-                      <SkipBack size={26} fill="currentColor" />
+                      <SkipBack size={28} fill="currentColor" />
                     </button>
                     <button
                       className="sonora-btn"
                       onClick={togglePlay}
                       style={{
-                        width: 62,
-                        height: 62,
+                        width: 64,
+                        height: 64,
                         borderRadius: '50%',
                         border: 'none',
                         background: '#ffffff',
@@ -1465,83 +1894,396 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                       }}
                     >
                       {isLoading ? (
-                        <Loader2 size={24} className="spin" />
+                        <Loader2 size={26} className="spin" />
                       ) : isPlaying ? (
-                        <Pause size={26} fill="currentColor" />
+                        <Pause size={27} fill="currentColor" />
                       ) : (
-                        <Play size={26} fill="currentColor" style={{ marginLeft: 3 }} />
+                        <Play size={27} fill="currentColor" style={{ marginLeft: 3 }} />
                       )}
                     </button>
                     <button onClick={next} style={ctrlBtn('#ffffff')}>
-                      <SkipForward size={26} fill="currentColor" />
+                      <SkipForward size={28} fill="currentColor" />
                     </button>
-                    <button onClick={cycleRepeat} style={ctrlBtn(repeat !== 'off' ? 'var(--accent-bright)' : 'var(--text-secondary)')}>
+                    <button
+                      onClick={cycleRepeat}
+                      style={{
+                        ...ctrlBtn(repeat !== 'off' ? '#1ed760' : 'rgba(255,255,255,0.72)'),
+                        position: 'relative',
+                      }}
+                    >
                       {repeat === 'one' ? <Repeat1 size={20} /> : <Repeat size={20} />}
+                      {repeat !== 'off' && (
+                        <span
+                          style={{
+                            position: 'absolute',
+                            bottom: 1,
+                            width: 4,
+                            height: 4,
+                            borderRadius: '50%',
+                            background: '#1ed760',
+                          }}
+                        />
+                      )}
                     </button>
                   </div>
 
-                  {/* Spotify Lyrics Preview Card */}
+                  {/* Spotify Bottom Action Strip */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 2px 4px' }}>
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: '#1ed760',
+                        minWidth: 0,
+                      }}
+                    >
+                      <AudioLines size={15} />
+                      <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {qualityBadge || currentTrack.album || 'Navidrome'}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      {onOpenEqualizer && (
+                        <button onClick={onOpenEqualizer} style={ctrlBtn('rgba(255,255,255,0.85)')} title="Equalizer">
+                          <Sliders size={18} />
+                        </button>
+                      )}
+                      {onOpenQueue && (
+                        <button onClick={onOpenQueue} style={ctrlBtn('rgba(255,255,255,0.85)')} title="Queue">
+                          <ListMusic size={19} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Spotify Colored Lyrics Preview Card (peeks at bottom of fold; 5 lines + white pill button) */}
+                  {(() => {
+                    const allLines = lyrics?.line ?? [];
+                    const nonEmpty = allLines
+                      .map((ln, idx) => ({ ln, idx }))
+                      .filter((x) => x.ln.value.trim().length > 0);
+                    const startPos = lyrics?.synced
+                      ? Math.max(
+                          0,
+                          nonEmpty.findIndex((x) => x.idx >= Math.max(0, activeLineIndex))
+                        )
+                      : 0;
+                    const previewLines = nonEmpty.slice(startPos, startPos + 5);
+
+                    return (
+                      <div
+                        onClick={() => setMobileLyricsExpanded(true)}
+                        style={{
+                          borderRadius: 16,
+                          padding: '18px 18px 20px',
+                          background: `linear-gradient(155deg, ${palette.primary} 0%, ${palette.dark} 100%)`,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 14,
+                          boxShadow: '0 14px 36px rgba(0,0,0,0.42)',
+                        }}
+                      >
+                        <div style={{ fontSize: 14, fontWeight: 700, color: '#ffffff' }}>
+                          {lang === 'ru' ? 'Предпросмотр текста' : 'Lyrics preview'}
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          {lyricsLoading ? (
+                            <div style={{ fontSize: 18, fontWeight: 800, color: 'rgba(255,255,255,0.85)' }}>
+                              {lang === 'ru' ? 'Загрузка текста...' : 'Loading lyrics...'}
+                            </div>
+                          ) : previewLines.length > 0 ? (
+                            previewLines.map(({ ln, idx }, k) => (
+                              <div
+                                key={`${idx}-${k}`}
+                                style={{
+                                  fontSize: 19,
+                                  fontWeight: 800,
+                                  lineHeight: 1.28,
+                                  color:
+                                    k === 0 && lyrics?.synced
+                                      ? '#ffffff'
+                                      : 'rgba(255,255,255,0.86)',
+                                }}
+                              >
+                                {ln.value}
+                              </div>
+                            ))
+                          ) : (
+                            <div style={{ fontSize: 18, fontWeight: 800, color: 'rgba(255,255,255,0.85)' }}>
+                              {lang === 'ru' ? 'Нажмите, чтобы проверить текст' : 'Tap to check lyrics'}
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMobileLyricsExpanded(true);
+                            }}
+                            style={{
+                              background: '#ffffff',
+                              color: '#07090e',
+                              border: 'none',
+                              borderRadius: 999,
+                              padding: '10px 20px',
+                              fontSize: 13.5,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {lang === 'ru' ? 'Показать текст' : 'Show lyrics'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Spotify Credits Card ("Сведения" / "Credits") */}
                   <div
-                    onClick={() => setMobileLyricsExpanded(true)}
                     style={{
-                      marginTop: 4,
-                      borderRadius: 14,
-                      padding: '14px 16px',
-                      background: 'linear-gradient(135deg, var(--accent-dark) 0%, rgba(17, 21, 32, 0.92) 100%)',
-                      border: '1px solid var(--accent-border)',
-                      cursor: 'pointer',
+                      borderRadius: 16,
+                      padding: '18px 16px',
+                      background: 'rgba(255,255,255,0.06)',
+                      border: '1px solid rgba(255,255,255,0.06)',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: 8,
+                      gap: 16,
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>
-                        {lang === 'ru' ? 'Текст песни' : 'Lyrics'}
+                      <span style={{ fontSize: 16, fontWeight: 800, color: '#ffffff' }}>
+                        {lang === 'ru' ? 'Сведения' : 'Credits'}
                       </span>
-                      <span
+                      <button
+                        onClick={() => void handleToggleSummary(false)}
                         style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          fontSize: 11,
-                          fontWeight: 600,
-                          color: 'rgba(255,255,255,0.85)',
-                          background: 'rgba(0,0,0,0.28)',
-                          padding: '4px 9px',
-                          borderRadius: 999,
+                          background: 'transparent',
+                          border: 'none',
+                          padding: 0,
+                          color: '#1ed760',
+                          fontSize: 13,
+                          fontWeight: 700,
+                          cursor: 'pointer',
                         }}
                       >
-                        <Maximize2 size={11} /> {lang === 'ru' ? 'Открыть' : 'Expand'}
-                      </span>
+                        {lang === 'ru' ? 'ИИ-разбор' : 'AI Summary'}
+                      </button>
                     </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontSize: 15,
+                            fontWeight: 700,
+                            color: '#ffffff',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {currentTrack.artist ?? 'Unknown Artist'}
+                        </div>
+                        <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.62)', marginTop: 2 }}>
+                          {lang === 'ru' ? 'Основной исполнитель' : 'Main Artist'}
+                        </div>
+                      </div>
+                      {currentTrack.artistId && (
+                        <button
+                          onClick={() => {
+                            onClose();
+                            onArtistClick(currentTrack.artistId!);
+                          }}
+                          style={{
+                            background: 'transparent',
+                            color: '#ffffff',
+                            border: '1px solid rgba(255,255,255,0.38)',
+                            borderRadius: 999,
+                            padding: '6px 16px',
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {lang === 'ru' ? 'Открыть' : 'View'}
+                        </button>
+                      )}
+                    </div>
+
+                    {currentTrack.album && (
+                      <div
+                        onClick={() => {
+                          if (currentTrack.albumId) {
+                            onClose();
+                            onAlbumClick(currentTrack.albumId);
+                          }
+                        }}
+                        style={{ cursor: currentTrack.albumId ? 'pointer' : 'default' }}
+                      >
+                        <div style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>
+                          {currentTrack.album}
+                        </div>
+                        <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.62)', marginTop: 2 }}>
+                          {[currentTrack.year, mobileAlbumLabel].filter(Boolean).join(' • ') ||
+                            (lang === 'ru' ? 'Альбом' : 'Album')}
+                        </div>
+                      </div>
+                    )}
+
+                    {qualityBadge && (
+                      <div>
+                        <div style={{ fontSize: 14, fontWeight: 700, color: '#ffffff' }}>
+                          {qualityBadge}
+                        </div>
+                        <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.62)', marginTop: 2 }}>
+                          {lang === 'ru' ? 'Формат аудио' : 'Audio Format'}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* More Releases From Artist */}
+                  {mobileArtistReleases.length > 0 && (
                     <div
-                      key={`${currentTrack?.id ?? 'none'}-${Math.max(0, activeLineIndex)}`}
-                      className="lyric-preview-slide"
                       style={{
-                        fontSize: 16,
-                        fontWeight: 700,
-                        lineHeight: 1.35,
-                        color: '#ffffff',
-                        minHeight: 42,
-                        display: '-webkit-box',
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: 'vertical',
-                        overflow: 'hidden',
+                        borderRadius: 16,
+                        padding: '16px 0 18px',
+                        background: 'rgba(255,255,255,0.06)',
+                        border: '1px solid rgba(255,255,255,0.06)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 12,
                       }}
                     >
-                      {lyricsLoading
-                        ? lang === 'ru'
-                          ? 'Загрузка текста...'
-                          : 'Loading lyrics...'
-                        : lyrics?.line?.length
-                        ? lyrics.line[Math.max(0, activeLineIndex)]?.value || lyrics.line[0]?.value
-                        : lang === 'ru'
-                        ? 'Нажмите, чтобы проверить текст'
-                        : 'Tap to check lyrics'}
+                      <div style={{ padding: '0 16px', fontSize: 16, fontWeight: 800, color: '#ffffff' }}>
+                        {lang === 'ru'
+                          ? `${currentTrack.artist ?? 'Исполнитель'}: ещё больше контента`
+                          : `${currentTrack.artist ?? 'Artist'}: more releases`}
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 12,
+                          overflowX: 'auto',
+                          padding: '0 16px',
+                          scrollbarWidth: 'none',
+                        }}
+                      >
+                        {mobileArtistReleases.map((alb) => (
+                          <div
+                            key={alb.id}
+                            onClick={() => {
+                              onClose();
+                              onAlbumClick(alb.id);
+                            }}
+                            style={{ width: 118, flexShrink: 0, cursor: 'pointer' }}
+                          >
+                            <CoverArt
+                              src={alb.coverArt ? client.getCoverArtUrl(alb.coverArt, 300) : undefined}
+                              alt={alb.name}
+                              className="w-[118px] h-[118px]"
+                              rounded="10px"
+                            />
+                            <div
+                              style={{
+                                marginTop: 7,
+                                fontSize: 12.5,
+                                fontWeight: 700,
+                                color: '#ffffff',
+                                lineHeight: 1.25,
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              {alb.name}
+                            </div>
+                            {alb.year && (
+                              <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.58)', marginTop: 2 }}>
+                                {alb.year}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  )}
+
+                  {/* About the Artist Card */}
+                  {mobileArtistInfo?.biography && mobileArtistInfo.biography.replace(/<[^>]+>/g, '').trim().length > 0 && (
+                    <div
+                      onClick={() => {
+                        if (currentTrack.artistId) {
+                          onClose();
+                          onArtistClick(currentTrack.artistId);
+                        }
+                      }}
+                      style={{
+                        borderRadius: 16,
+                        overflow: 'hidden',
+                        background: 'rgba(255,255,255,0.06)',
+                        border: '1px solid rgba(255,255,255,0.06)',
+                        cursor: currentTrack.artistId ? 'pointer' : 'default',
+                      }}
+                    >
+                      {(mobileArtistInfo.largeImageUrl || mobileArtistInfo.mediumImageUrl) && (
+                        <div style={{ position: 'relative', height: 170, overflow: 'hidden' }}>
+                          <img
+                            src={mobileArtistInfo.largeImageUrl || mobileArtistInfo.mediumImageUrl}
+                            alt={currentTrack.artist ?? 'Artist'}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                          <div
+                            style={{
+                              position: 'absolute',
+                              inset: 0,
+                              background: 'linear-gradient(180deg, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0.08) 45%, rgba(0,0,0,0.72) 100%)',
+                              padding: '14px 16px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'space-between',
+                            }}
+                          >
+                            <span style={{ fontSize: 14, fontWeight: 700, color: '#ffffff' }}>
+                              {lang === 'ru' ? 'Об исполнителе' : 'About the artist'}
+                            </span>
+                            <span style={{ fontSize: 20, fontWeight: 800, color: '#ffffff' }}>
+                              {currentTrack.artist}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                      <div style={{ padding: '14px 16px 18px' }}>
+                        {!(mobileArtistInfo.largeImageUrl || mobileArtistInfo.mediumImageUrl) && (
+                          <div style={{ fontSize: 15, fontWeight: 800, color: '#ffffff', marginBottom: 8 }}>
+                            {lang === 'ru' ? 'Об исполнителе' : 'About the artist'}
+                          </div>
+                        )}
+                        <div
+                          style={{
+                            fontSize: 13.5,
+                            lineHeight: 1.5,
+                            color: 'rgba(255,255,255,0.78)',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 4,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          {mobileArtistInfo.biography.replace(/<[^>]+>/g, '').trim()}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           ) : (
@@ -1562,7 +2304,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                   ref={lyricsScrollRef}
                   onWheel={handleManualScroll}
                   onTouchMove={handleManualScroll}
-                  style={{ height: '100%', overflowY: 'auto', padding: '14vh 4px 20vh' }}
+                  style={{ height: '100%', overflowY: 'auto', padding: '14vh 22px 20vh' }}
                 >
                   {!lyrics || lyrics.line.length === 0 ? (
                     <div style={emptyLyricsStyle}>
@@ -1576,7 +2318,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
               </div>
 
               {/* Compact Bottom Controls in Expanded Mobile Lyrics */}
-              <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8, padding: '0 20px calc(16px + env(safe-area-inset-bottom))' }}>
                 <div style={{ position: 'relative', height: 16, display: 'flex', alignItems: 'center' }}>
                   <div style={{ position: 'absolute', left: 0, right: 0, height: 4, borderRadius: 999, background: 'rgba(255, 255, 255, 0.2)', overflow: 'hidden' }}>
                     <div style={{ width: `${progressPct}%`, height: '100%', background: '#ffffff' }} />

@@ -321,20 +321,98 @@ if (!gotLock) {
     ipcMain.handle('album:find-local-cover', (_event, trackPath: string) => {
       try {
         if (!trackPath || typeof trackPath !== 'string') return null;
-        const dir = path.dirname(trackPath);
-        if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+
+        const discoverMusicRoots = (): string[] => {
+          const roots: string[] = [];
+          const addRoot = (candidate?: string | null) => {
+            const clean = candidate?.trim().replace(/^['"]|['"]$/g, '').replace(/\\\\/g, '\\');
+            if (!clean) return;
+            try {
+              if (fs.existsSync(clean) && fs.statSync(clean).isDirectory() && !roots.includes(clean)) {
+                roots.push(clean);
+              }
+            } catch {
+              // ignore inaccessible paths
+            }
+          };
+
+          addRoot(process.env.ND_MUSICFOLDER);
+          const cfgFiles = [
+            'C:\\Program Files\\Navidrome\\navidrome.ini',
+            'C:\\Program Files\\Navidrome\\navidrome.toml',
+            'C:\\ProgramData\\Navidrome\\navidrome.ini',
+            'C:\\ProgramData\\Navidrome\\navidrome.toml',
+          ];
+          for (const cfg of cfgFiles) {
+            try {
+              if (!fs.existsSync(cfg)) continue;
+              const raw = fs.readFileSync(cfg, 'utf-8');
+              const m = raw.match(/^\s*MusicFolder\s*=\s*(['"]?)(.+?)\1\s*$/im);
+              if (m?.[2]) addRoot(m[2]);
+            } catch {
+              // ignore unreadable config
+            }
+          }
+          try {
+            addRoot(app.getPath('music'));
+          } catch {
+            // ignore
+          }
+          for (const fallback of ['D:\\Music', 'C:\\Music', 'E:\\Music']) {
+            addRoot(fallback);
+          }
+          return roots;
+        };
+
+        const resolveDir = (): string | null => {
+          const direct = path.dirname(trackPath);
+          if (path.isAbsolute(trackPath) && direct && fs.existsSync(direct) && fs.statSync(direct).isDirectory()) {
+            return direct;
+          }
+          const relNormalized = trackPath.replace(/^[/\\]+/, '');
+          for (const root of discoverMusicRoots()) {
+            const candidate = path.dirname(path.join(root, relNormalized));
+            if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+              return candidate;
+            }
+          }
+          if (direct && fs.existsSync(direct) && fs.statSync(direct).isDirectory()) {
+            return direct;
+          }
           return null;
-        }
+        };
+
+        const isVideoManifest = (filePath: string): boolean => {
+          try {
+            const stat = fs.statSync(filePath);
+            if (!stat.isFile() || stat.size === 0 || stat.size > 5 * 1024 * 1024) return false;
+            const text = fs.readFileSync(filePath, 'utf-8').slice(0, 4096);
+            return (
+              /#EXT-X-(STREAM-INF|I-FRAME-STREAM-INF|MAP|MEDIA|TARGETDURATION|VERSION|INDEPENDENT-SEGMENTS)/i.test(text) ||
+              /https?:\/\/[^\s"']+\.(m3u8|mp4|webm|mov|m4v|m4s|ts)(\?|$)/i.test(text) ||
+              /\.m3u8\b/i.test(text)
+            );
+          } catch {
+            return false;
+          }
+        };
+
+        const dir = resolveDir();
+        if (!dir) return null;
+
         const entries = fs.readdirSync(dir);
         const preferred = [
           'cover.mp4',
           'cover.webm',
           'cover.mov',
           'cover.m3u8',
+          'cover.m3u',
           'folder.mp4',
           'folder.webm',
           'animated.mp4',
           'animated.webm',
+          'animated.m3u8',
+          'animated.m3u',
           'cover.gif',
           'cover.webp',
           'folder.gif',
@@ -347,12 +425,18 @@ if (!gotLock) {
         for (const candidate of preferred) {
           const hit = lowerMap.get(candidate);
           if (hit) {
+            const ext = path.extname(hit).toLowerCase();
+            if ((ext === '.m3u' || ext === '.m3u8') && !isVideoManifest(path.join(dir, hit))) {
+              continue;
+            }
             chosen = hit;
             break;
           }
         }
         if (!chosen) {
-          chosen = entries.find((name) => /\.(mp4|webm|mov|m4v|m3u8|gif)$/i.test(name));
+          chosen =
+            entries.find((name) => /\.(mp4|webm|mov|m4v|gif)$/i.test(name)) ??
+            entries.find((name) => /\.(m3u8|m3u)$/i.test(name) && isVideoManifest(path.join(dir, name)));
         }
         if (!chosen) return null;
 
@@ -367,6 +451,7 @@ if (!gotLock) {
           '.webm': 'video/webm',
           '.mov': 'video/quicktime',
           '.m3u8': 'application/vnd.apple.mpegurl',
+          '.m3u': 'application/vnd.apple.mpegurl',
           '.gif': 'image/gif',
           '.webp': 'image/webp',
           '.apng': 'image/apng',
