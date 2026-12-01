@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Disc3, Globe, Lock, Server, User, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
+import { Globe, Lock, Server, User, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
+import logoImg from '../assets/logo.png';
 import { useI18n } from '../i18n';
 import { normalizeServerUrl, SubsonicApiError, SubsonicClient } from '../api/subsonic';
 import { isDesktopApp } from '../hooks/useIsMobile';
@@ -140,21 +141,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 24 }}>
-            <div
+            <img
+              src={logoImg}
+              alt="Sonora"
               style={{
                 width: 48,
                 height: 48,
-                borderRadius: 14,
-                background: 'linear-gradient(135deg, #6366f1 0%, #22d3ee 100%)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#fff',
-                boxShadow: '0 8px 24px rgba(99, 102, 241, 0.35)',
+                borderRadius: 12,
+                imageRendering: 'pixelated',
+                border: '1px solid var(--border-strong)',
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                flexShrink: 0,
+                display: 'block',
               }}
-            >
-              <Disc3 size={26} />
-            </div>
+            />
             <div>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em' }}>
                 {t('Connect to Navidrome')}

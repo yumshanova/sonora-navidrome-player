@@ -3,7 +3,6 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
-  Disc3,
   Heart,
   Home,
   Library,
@@ -13,6 +12,7 @@ import {
   Settings,
   Tag,
 } from 'lucide-react';
+import logoImg from './assets/logo.png';
 import { I18nProvider, useI18n } from './i18n';
 import { SubsonicClient } from './api/subsonic';
 import { AlbumDetailView } from './components/AlbumGrid';
@@ -429,7 +429,17 @@ const AppShell: React.FC<AppShellProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Disc3 size={16} color="var(--accent-cyan)" />
+              <img
+                src={logoImg}
+                alt="Sonora"
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 4,
+                  imageRendering: 'pixelated',
+                  display: 'block',
+                }}
+              />
               <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.02em' }}>SONORA</span>
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>· Navidrome</span>
             </div>

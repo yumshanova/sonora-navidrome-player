@@ -1,5 +1,6 @@
 import React from 'react';
 import { Heart, Maximize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import logoImg from '../assets/logo.png';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
 import { useLyrics } from '../hooks/useLyrics';
@@ -66,9 +67,16 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ client, onExit }) => {
           paddingRight: 136,
         }}
       >
-        <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.07em', color: 'var(--accent-cyan)' }}>
-          {t('SONORA MINI')}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <img
+            src={logoImg}
+            alt="Sonora"
+            style={{ width: 14, height: 14, borderRadius: 3, imageRendering: 'pixelated', display: 'block' }}
+          />
+          <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.07em', color: 'var(--accent-cyan)' }}>
+            {t('SONORA MINI')}
+          </span>
+        </div>
         <button
           className="no-drag"
           type="button"

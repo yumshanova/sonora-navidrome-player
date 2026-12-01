@@ -1,6 +1,12 @@
-# Sonora — Navidrome Music Player
+<p align="center">
+  <img src="src/assets/logo.png" alt="Sonora logo" width="96" height="96" />
+</p>
 
-A standalone **Navidrome / Subsonic / OpenSubsonic** music player for **Desktop (Electron)** and **Android (Capacitor)** built with React, TypeScript, Vite, and Web Audio.
+<h1 align="center">Sonora — Navidrome Music Player</h1>
+
+<p align="center">
+  A standalone <strong>Navidrome / Subsonic / OpenSubsonic</strong> music player for <strong>Desktop (Electron)</strong> and <strong>Android (Capacitor)</strong> built with React, TypeScript, Vite, and Web Audio.
+</p>
 
 ## Features
 
