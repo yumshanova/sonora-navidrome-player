@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ListMusic, Play, Plus, Shuffle, Trash2 } from 'lucide-react';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { ruPlural, useI18n } from '../i18n';
 import type { SubsonicPlaylist, SubsonicSong } from '../types/subsonic';
 import { formatDuration } from '../utils/format';
@@ -25,6 +26,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
   onArtistClick,
   onAddToPlaylist,
 }) => {
+  const isMobile = useIsMobile();
   const { lang, t } = useI18n();
   const { playQueue } = usePlayer();
   const [playlists, setPlaylists] = useState<SubsonicPlaylist[]>([]);
@@ -120,8 +122,25 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
           <ArrowLeft size={16} /> {t('All Playlists')}
         </button>
 
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 22, flexWrap: 'wrap' }}>
-          <div style={{ width: 168, height: 168 }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: isMobile ? 'column' : 'row',
+            alignItems: isMobile ? 'stretch' : 'flex-end',
+            gap: isMobile ? 16 : 22,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div
+            style={{
+              width: isMobile ? 196 : 168,
+              height: isMobile ? 196 : 168,
+              alignSelf: isMobile ? 'center' : undefined,
+              boxShadow: isMobile ? '0 18px 44px rgba(0, 0, 0, 0.5)' : undefined,
+              borderRadius: 14,
+              overflow: 'hidden',
+            }}
+          >
             <CoverArt
               src={client.getCoverArtUrl(detail.coverArt, 360)}
               alt={detail.name}
@@ -129,11 +148,11 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
               rounded="14px"
             />
           </div>
-          <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ flex: 1, minWidth: isMobile ? 0 : 220 }}>
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--accent-cyan)' }}>
               {t('Playlist')}
             </div>
-            <h1 style={{ margin: '6px 0 8px', fontSize: 30, fontWeight: 700 }}>{detail.name}</h1>
+            <h1 style={{ margin: '6px 0 8px', fontSize: isMobile ? 24 : 30, fontWeight: 700 }}>{detail.name}</h1>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               {tracks.length} {lang === 'ru' ? ruPlural(tracks.length, 'трек', 'трека', 'треков') : 'tracks'} · {formatDuration(detail.duration)}
             </div>
@@ -225,7 +244,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
           </p>
         </div>
 
-        <form onSubmit={handleCreate} style={{ display: 'flex', gap: 8 }}>
+        <form onSubmit={handleCreate} style={{ display: 'flex', gap: 8, width: isMobile ? '100%' : undefined }}>
           <input
             type="text"
             value={newName}
@@ -233,7 +252,9 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
             placeholder={lang === 'ru' ? 'Создать плейлист...' : 'Create new playlist...'}
             style={{
               height: 36,
-              width: 220,
+              width: isMobile ? undefined : 220,
+              flex: isMobile ? 1 : undefined,
+              minWidth: 0,
               padding: '0 12px',
               borderRadius: 10,
               border: '1px solid var(--border-strong)',
@@ -273,8 +294,8 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-            gap: 16,
+            gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(220px, 1fr))',
+            gap: isMobile ? 10 : 16,
           }}
         >
           {playlists.map((pl, idx) => (

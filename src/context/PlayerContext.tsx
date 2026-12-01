@@ -685,10 +685,10 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
     ]
   );
 
-  // Preload the next track onto the standby deck for gapless / crossfade playback
+  // Preload the next track onto the standby deck for instant skips and gapless/crossfade playback
   useEffect(() => {
     if (isTransitioning) return;
-    if (!client || (!gaplessEnabled && crossfadeSeconds <= 0)) {
+    if (!client) {
       resetStandbyDeck();
       return;
     }
@@ -939,8 +939,10 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       return;
     }
     if (currentIndex + 1 < queue.length) {
+      if (performGaplessHandoff()) return;
       setCurrentIndex(currentIndex + 1);
     } else if (repeat === 'all') {
+      if (queue.length > 1 && performGaplessHandoff()) return;
       setCurrentIndex(0);
     } else if (autoplayEnabled && currentTrack) {
       void triggerAutoplayOnEnd(currentTrack);
@@ -955,6 +957,7 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
     cancelTransition,
     currentIndex,
     currentTrack,
+    performGaplessHandoff,
     queue.length,
     repeat,
     triggerAutoplayOnEnd,

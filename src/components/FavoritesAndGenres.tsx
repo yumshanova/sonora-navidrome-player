@@ -163,6 +163,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
 
 interface GenresViewProps {
   client: SubsonicClient;
+  initialGenre?: string;
   onSelectAlbum: (albumId: string) => void;
   onSelectArtist: (artistId: string) => void;
   onAddToPlaylist: (song: SubsonicSong | SubsonicSong[]) => void;
@@ -170,6 +171,7 @@ interface GenresViewProps {
 
 export const GenresView: React.FC<GenresViewProps> = ({
   client,
+  initialGenre,
   onSelectAlbum,
   onSelectArtist,
   onAddToPlaylist,
@@ -177,10 +179,16 @@ export const GenresView: React.FC<GenresViewProps> = ({
   const { lang, t } = useI18n();
   const { playQueue } = usePlayer();
   const [genres, setGenres] = useState<SubsonicGenre[]>([]);
-  const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
+  const [selectedGenre, setSelectedGenre] = useState<string | null>(initialGenre ?? null);
   const [songs, setSongs] = useState<SubsonicSong[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingSongs, setLoadingSongs] = useState(false);
+
+  useEffect(() => {
+    if (initialGenre) {
+      setSelectedGenre(initialGenre);
+    }
+  }, [initialGenre]);
 
   useEffect(() => {
     setLoading(true);
@@ -188,12 +196,12 @@ export const GenresView: React.FC<GenresViewProps> = ({
       .getGenres()
       .then((list) => {
         setGenres(list);
-        if (list.length > 0) {
-          setSelectedGenre(list[0].value);
+        if (!initialGenre && list.length > 0) {
+          setSelectedGenre((prev) => prev ?? list[0].value);
         }
       })
       .finally(() => setLoading(false));
-  }, [client]);
+  }, [client, initialGenre]);
 
   useEffect(() => {
     if (!selectedGenre) return;

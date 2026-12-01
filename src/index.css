@@ -651,6 +651,48 @@ input[type='range'].sonora-range:hover::-webkit-slider-thumb {
   transform: scale(0.95);
 }
 
+button,
+a,
+[role='button'],
+.hover-card,
+.album-card,
+.discography-card,
+.mobile-row-tap {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-row-tap {
+  transition: background 0.14s ease, transform 0.14s ease;
+}
+
+.mobile-row-tap:active {
+  background: rgba(255, 255, 255, 0.08);
+  transform: scale(0.985);
+}
+
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+
+@media (hover: none) {
+  .hover-card:hover {
+    transform: none;
+    box-shadow: none;
+  }
+  .album-card:hover .album-cover-wrap img,
+  .album-card:hover .album-cover-wrap video {
+    transform: none;
+  }
+  .album-card .album-play-btn,
+  .discography-card .album-play-btn {
+    opacity: 0.92;
+    transform: none;
+    width: 34px !important;
+    height: 34px !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

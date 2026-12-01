@@ -23,6 +23,7 @@ import { FavoritesView, GenresView } from './components/FavoritesAndGenres';
 import { FullscreenLyrics } from './components/FullscreenLyrics';
 import { HomeView } from './components/HomeView';
 import { LastfmStatsView } from './components/LastfmStatsView';
+import { LibraryView } from './components/LibraryView';
 import { LoginScreen } from './components/LoginScreen';
 import { MiniPlayer } from './components/MiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
@@ -38,13 +39,14 @@ import { DEFAULT_FULLSCREEN_LYRICS, DEFAULT_LASTFM, DEFAULT_SETTINGS, loadPersis
 
 type Route =
   | { name: 'home' }
+  | { name: 'library' }
   | { name: 'albums' }
   | { name: 'album'; id: string }
   | { name: 'artists' }
   | { name: 'artist'; id: string }
   | { name: 'playlists'; id?: string | null }
   | { name: 'favorites' }
-  | { name: 'genres' }
+  | { name: 'genres'; genre?: string }
   | { name: 'lastfm' }
   | { name: 'search' }
   | { name: 'settings' };
@@ -174,7 +176,7 @@ const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const isMobile = useIsMobile();
   const desktop = isDesktopApp();
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const { currentTrack, togglePlay, next, prev, toggleMute } = usePlayer();
   const [navHistory, setNavHistory] = useState<{ entries: Route[]; index: number }>({
     entries: [{ name: 'home' }],
@@ -591,6 +593,19 @@ const AppShell: React.FC<AppShellProps> = ({
             />
           )}
 
+          {route.name === 'library' && (
+            <LibraryView
+              client={client}
+              onSelectPlaylist={(id) => navigate({ name: 'playlists', id })}
+              onSelectArtist={(id) => navigate({ name: 'artist', id })}
+              onSelectAlbum={(id) => navigate({ name: 'album', id })}
+              onOpenFavorites={() => navigate({ name: 'favorites' })}
+              onOpenGenres={() => navigate({ name: 'genres' })}
+              onOpenStats={() => navigate({ name: 'lastfm' })}
+              onOpenSettings={() => navigate({ name: 'settings' })}
+            />
+          )}
+
           {route.name === 'albums' && (
             <AlbumsBrowseView
               client={client}
@@ -650,6 +665,7 @@ const AppShell: React.FC<AppShellProps> = ({
           {route.name === 'genres' && (
             <GenresView
               client={client}
+              initialGenre={route.genre}
               onSelectAlbum={(id) => navigate({ name: 'album', id })}
               onSelectArtist={(id) => navigate({ name: 'artist', id })}
               onAddToPlaylist={setPlaylistModalSong}
@@ -674,6 +690,7 @@ const AppShell: React.FC<AppShellProps> = ({
               onQueryChange={setSearchQuery}
               onSelectAlbum={(id) => navigate({ name: 'album', id })}
               onSelectArtist={(id) => navigate({ name: 'artist', id })}
+              onSelectGenre={(genre) => navigate({ name: 'genres', genre })}
               onAddToPlaylist={setPlaylistModalSong}
             />
           )}
@@ -727,43 +744,92 @@ const AppShell: React.FC<AppShellProps> = ({
         <nav
           style={{
             flexShrink: 0,
-            background: 'linear-gradient(180deg, rgba(11, 14, 20, 0.88) 0%, #07090e 100%)',
-            backdropFilter: 'blur(20px)',
+            background: 'linear-gradient(180deg, rgba(11, 14, 20, 0.86) 0%, #07090e 100%)',
+            backdropFilter: 'blur(22px)',
+            WebkitBackdropFilter: 'blur(22px)',
+            borderTop: '1px solid rgba(255, 255, 255, 0.06)',
             paddingBottom: 'env(safe-area-inset-bottom)',
             display: 'grid',
-            gridTemplateColumns: 'repeat(5, 1fr)',
-            height: 'calc(56px + env(safe-area-inset-bottom))',
+            gridTemplateColumns: 'repeat(4, 1fr)',
+            height: 'calc(58px + env(safe-area-inset-bottom))',
           }}
         >
-          {navItems.slice(0, 5).map((item) => {
-            const active =
-              route.name === item.id ||
-              (item.id === 'albums' && route.name === 'album') ||
-              (item.id === 'artists' && route.name === 'artist');
-            return (
-              <button
-                key={item.id}
-                onClick={() => navigate({ name: item.id } as Route)}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  color: active ? '#ffffff' : 'var(--text-muted)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                  fontSize: 10,
-                  fontWeight: active ? 700 : 500,
-                  cursor: 'pointer',
-                  padding: 0,
-                }}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+          {(
+            [
+              {
+                id: 'home' as const,
+                label: t('Home'),
+                icon: <Home size={22} strokeWidth={route.name === 'home' ? 2.4 : 1.8} />,
+                active: route.name === 'home',
+              },
+              {
+                id: 'search' as const,
+                label: t('Search'),
+                icon: <Search size={22} strokeWidth={route.name === 'search' ? 2.4 : 1.8} />,
+                active: route.name === 'search',
+              },
+              {
+                id: 'library' as const,
+                label: lang === 'ru' ? 'Медиатека' : 'Library',
+                icon: (
+                  <Library
+                    size={22}
+                    strokeWidth={
+                      ['library', 'playlists', 'albums', 'album', 'artists', 'artist', 'genres', 'lastfm'].includes(
+                        route.name
+                      )
+                        ? 2.4
+                        : 1.8
+                    }
+                  />
+                ),
+                active: [
+                  'library',
+                  'playlists',
+                  'albums',
+                  'album',
+                  'artists',
+                  'artist',
+                  'genres',
+                  'lastfm',
+                ].includes(route.name),
+              },
+              {
+                id: 'favorites' as const,
+                label: lang === 'ru' ? 'Любимые' : 'Liked',
+                icon: (
+                  <Heart
+                    size={22}
+                    strokeWidth={route.name === 'favorites' ? 2.4 : 1.8}
+                    fill={route.name === 'favorites' ? 'currentColor' : 'none'}
+                  />
+                ),
+                active: route.name === 'favorites',
+              },
+            ]
+          ).map((item) => (
+            <button
+              key={item.id}
+              onClick={() => navigate({ name: item.id })}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: item.active ? '#ffffff' : 'var(--text-muted)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                fontSize: 10.5,
+                fontWeight: item.active ? 700 : 500,
+                cursor: 'pointer',
+                padding: 0,
+              }}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
         </nav>
       )}
 
@@ -801,8 +867,10 @@ const AppShell: React.FC<AppShellProps> = ({
           className="toast-enter"
           style={{
             position: 'fixed',
-            bottom: 104,
-            right: 24,
+            bottom: isMobile ? 'calc(128px + env(safe-area-inset-bottom))' : 104,
+            right: isMobile ? 16 : 24,
+            left: isMobile ? 16 : undefined,
+            textAlign: isMobile ? 'center' : undefined,
             padding: '10px 16px',
             borderRadius: 10,
             background: 'var(--bg-elevated)',

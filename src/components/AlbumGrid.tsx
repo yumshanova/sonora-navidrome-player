@@ -50,6 +50,7 @@ export const AlbumGrid: React.FC<AlbumGridProps> = ({
   onSelectAlbum,
   onQuickPlayAlbum,
 }) => {
+  const isMobile = useIsMobile();
   const { t } = useI18n();
   if (albums.length === 0) {
     return (
@@ -63,8 +64,8 @@ export const AlbumGrid: React.FC<AlbumGridProps> = ({
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))',
-        gap: 14,
+        gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(145px, 1fr))',
+        gap: isMobile ? 10 : 14,
       }}
     >
       {albums.map((album, idx) => (
@@ -76,8 +77,8 @@ export const AlbumGrid: React.FC<AlbumGridProps> = ({
             '--stagger': idx,
             background: 'var(--bg-surface)',
             border: '1px solid var(--border-subtle)',
-            borderRadius: 14,
-            padding: 12,
+            borderRadius: isMobile ? 12 : 14,
+            padding: isMobile ? 10 : 12,
             cursor: 'pointer',
             display: 'flex',
             flexDirection: 'column',

@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, Mic2, Play, Radio, Sea
 import { lastfmGetArtistInfo, lastfmGetSimilarArtists, type LastfmArtistStats } from '../api/lastfm';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { ruPlural, useI18n } from '../i18n';
 import type {
   SubsonicAlbumID3,
@@ -54,6 +55,7 @@ interface ArtistsViewProps {
 }
 
 export const ArtistsView: React.FC<ArtistsViewProps> = ({ client, onSelectArtist }) => {
+  const isMobile = useIsMobile();
   const { lang, t } = useI18n();
   const [artists, setArtists] = useState<SubsonicArtistID3[]>([]);
   const [filter, setFilter] = useState('');
@@ -127,8 +129,8 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ client, onSelectArtist
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
-          gap: 14,
+          gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(175px, 1fr))',
+          gap: isMobile ? 10 : 14,
         }}
       >
         {filtered.map((artist, idx) => (
@@ -223,6 +225,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
   onSelectAlbum,
   onAddToPlaylist,
 }) => {
+  const isMobile = useIsMobile();
   const { lang, t } = useI18n();
   const { playQueue } = usePlayer();
   const [artist, setArtist] = useState<SubsonicArtistID3 | null>(null);
@@ -565,8 +568,17 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
         <ArrowLeft size={16} /> {lang === 'ru' ? 'Назад' : 'Back'}
       </button>
 
-      <div style={{ display: 'flex', gap: 22, alignItems: 'center', flexWrap: 'wrap' }}>
-        <div style={{ width: 132, height: 132, flexShrink: 0 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: isMobile ? 'column' : 'row',
+          gap: isMobile ? 16 : 22,
+          alignItems: 'center',
+          textAlign: isMobile ? 'center' : 'left',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ width: isMobile ? 148 : 132, height: isMobile ? 148 : 132, flexShrink: 0 }}>
           <CoverArt
             src={
               artist.coverArt
@@ -578,12 +590,22 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
             rounded="50%"
           />
         </div>
-        <div style={{ flex: 1, minWidth: 240 }}>
+        <div style={{ flex: 1, minWidth: isMobile ? 0 : 240, width: isMobile ? '100%' : undefined }}>
           <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--accent-cyan)' }}>
             {lang === 'ru' ? 'Исполнитель' : 'Artist'}
           </div>
-          <h1 style={{ margin: '4px 0 8px', fontSize: 30, fontWeight: 700 }}>{artist.name}</h1>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13, color: 'var(--text-secondary)' }}>
+          <h1 style={{ margin: '4px 0 8px', fontSize: isMobile ? 26 : 30, fontWeight: 700 }}>{artist.name}</h1>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: isMobile ? 'center' : 'flex-start',
+              gap: 10,
+              flexWrap: 'wrap',
+              fontSize: 13,
+              color: 'var(--text-secondary)',
+            }}
+          >
             <span>
               {albums.length}{' '}
               {lang === 'ru'
@@ -863,9 +885,9 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
+              gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(160px, 1fr))',
               gap: 10,
-              margin: '0 -10px',
+              margin: isMobile ? 0 : '0 -10px',
             }}
           >
             {(showAllDiscography ? discographyItems : discographyItems.slice(0, 6)).map(

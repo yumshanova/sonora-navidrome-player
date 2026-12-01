@@ -9,7 +9,7 @@ import {
 } from '../api/lastfm';
 import { SubsonicApiError, SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
-import { isDesktopApp } from '../hooks/useIsMobile';
+import { isDesktopApp, useIsMobile } from '../hooks/useIsMobile';
 import { ruPlural, useI18n } from '../i18n';
 import type { AppLanguage } from '../types/subsonic';
 import { ZoomLevelControl } from './ZoomLevelControl';
@@ -22,6 +22,7 @@ import type {
   LyricsTextAlign,
   PingResult,
   SearchResult3,
+  SubsonicGenre,
   SubsonicMusicFolder,
   SubsonicScanStatus,
   SubsonicSong,
@@ -30,12 +31,24 @@ import { DEFAULT_FULLSCREEN_LYRICS, DEFAULT_LASTFM } from '../utils/storage';
 import { AlbumGrid } from './AlbumGrid';
 import { TrackList } from './TrackList';
 
+const BROWSE_TILE_GRADIENTS = [
+  'linear-gradient(135deg, #e13300 0%, #991b1b 100%)',
+  'linear-gradient(135deg, #006450 0%, #064e3b 100%)',
+  'linear-gradient(135deg, #8400e7 0%, #4c1d95 100%)',
+  'linear-gradient(135deg, #1e3264 0%, #0f172a 100%)',
+  'linear-gradient(135deg, #e8115b 0%, #831843 100%)',
+  'linear-gradient(135deg, #0d73ec 0%, #1e3a8a 100%)',
+  'linear-gradient(135deg, #af2896 0%, #581c87 100%)',
+  'linear-gradient(135deg, #bc5900 0%, #7c2d12 100%)',
+];
+
 interface SearchViewProps {
   client: SubsonicClient;
   query: string;
   onQueryChange: (q: string) => void;
   onSelectAlbum: (albumId: string) => void;
   onSelectArtist: (artistId: string) => void;
+  onSelectGenre?: (genre: string) => void;
   onAddToPlaylist: (song: SubsonicSong | SubsonicSong[]) => void;
 }
 
@@ -45,12 +58,22 @@ export const SearchView: React.FC<SearchViewProps> = ({
   onQueryChange,
   onSelectAlbum,
   onSelectArtist,
+  onSelectGenre,
   onAddToPlaylist,
 }) => {
+  const isMobile = useIsMobile();
   const { lang, t } = useI18n();
   const { playQueue } = usePlayer();
   const [result, setResult] = useState<SearchResult3>({ artist: [], album: [], song: [] });
+  const [genres, setGenres] = useState<SubsonicGenre[]>([]);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    client
+      .getGenres()
+      .then((list) => setGenres(list.slice(0, 18)))
+      .catch(() => {});
+  }, [client]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -76,9 +99,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 18 : 24 }}>
       <div>
-        <h1 style={{ margin: '0 0 12px', fontSize: 24, fontWeight: 700 }}>{t('Search')}</h1>
+        <h1 style={{ margin: '0 0 12px', fontSize: isMobile ? 22 : 24, fontWeight: 700 }}>{t('Search')}</h1>
         <div
           style={{
             display: 'flex',
@@ -86,35 +109,91 @@ export const SearchView: React.FC<SearchViewProps> = ({
             gap: 10,
             padding: '0 14px',
             height: 44,
-            maxWidth: 520,
-            borderRadius: 12,
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-strong)',
+            maxWidth: isMobile ? '100%' : 520,
+            borderRadius: isMobile ? 10 : 12,
+            background: isMobile ? '#ffffff' : 'var(--bg-surface)',
+            border: isMobile ? 'none' : '1px solid var(--border-strong)',
           }}
         >
-          <Search size={18} color="var(--text-muted)" />
+          <Search size={18} color={isMobile ? '#111827' : 'var(--text-muted)'} />
           <input
             type="text"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
             placeholder={t('Search tracks, albums, artists...')}
-            autoFocus
+            autoFocus={!isMobile}
             style={{
               flex: 1,
               background: 'transparent',
               border: 'none',
               outline: 'none',
-              color: 'var(--text-primary)',
+              color: isMobile ? '#0b0d12' : 'var(--text-primary)',
               fontSize: 14,
+              fontWeight: isMobile ? 500 : 400,
             }}
           />
         </div>
       </div>
 
       {!query.trim() ? (
-        <div style={{ padding: '40px 0', color: 'var(--text-muted)', fontSize: 14 }}>
-          {t('Type to search your Navidrome music library')}
-        </div>
+        genres.length > 0 ? (
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+              {lang === 'ru' ? 'Обзор по жанрам' : 'Browse all'}
+            </h2>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(180px, 1fr))',
+                gap: isMobile ? 10 : 14,
+              }}
+            >
+              {genres.map((g, idx) => (
+                <div
+                  key={g.value}
+                  onClick={() => onSelectGenre?.(g.value)}
+                  className="hover-card mobile-row-tap"
+                  style={{
+                    height: isMobile ? 86 : 96,
+                    borderRadius: 10,
+                    padding: '12px 14px',
+                    background: BROWSE_TILE_GRADIENTS[idx % BROWSE_TILE_GRADIENTS.length],
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    overflow: 'hidden',
+                    position: 'relative',
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 15,
+                      fontWeight: 700,
+                      color: '#ffffff',
+                      lineHeight: 1.2,
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {g.value}
+                  </div>
+                  {typeof g.songCount === 'number' && (
+                    <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.78)' }}>
+                      {g.songCount} {lang === 'ru' ? ruPlural(g.songCount, 'трек', 'трека', 'треков') : 'tracks'}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <div style={{ padding: '40px 0', color: 'var(--text-muted)', fontSize: 14 }}>
+            {t('Type to search your Navidrome music library')}
+          </div>
+        )
       ) : loading ? (
         <div style={{ padding: '24px 0', color: 'var(--text-muted)', fontSize: 14 }}>
           {t('Searching...')}
@@ -603,6 +682,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 fontSize: 13,
               }}
             >
+              <option value={-1}>
+                {lang === 'ru'
+                  ? 'Авто (Lossless в локальной сети, 256 kbps удалённо)'
+                  : 'Auto (Lossless on LAN, 256 kbps remote)'}
+              </option>
               <option value={0}>{t('Original (Lossless / Direct)')}</option>
               <option value={320}>320 kbps</option>
               <option value={256}>256 kbps</option>

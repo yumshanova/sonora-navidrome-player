@@ -84,6 +84,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
   const { lang, t } = useI18n();
   const desktop = isDesktopApp();
   const [mobileLyricsExpanded, setMobileLyricsExpanded] = useState(false);
+  const mobileTouchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [summaryData, setSummaryData] = useState<SongSummaryResult | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -1229,19 +1230,39 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
             gap: 14,
           }}
         >
-          {/* Mobile Top Header */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+          {/* Mobile Top Header (swipe down to collapse/close) */}
+          <div
+            onTouchStart={(e) => {
+              const t0 = e.touches[0];
+              if (t0) mobileTouchStartRef.current = { x: t0.clientX, y: t0.clientY };
+            }}
+            onTouchEnd={(e) => {
+              const start = mobileTouchStartRef.current;
+              mobileTouchStartRef.current = null;
+              const t0 = e.changedTouches[0];
+              if (!start || !t0) return;
+              if (t0.clientY - start.y > 54 && Math.abs(t0.clientX - start.x) < 48) {
+                if (mobileLyricsExpanded) setMobileLyricsExpanded(false);
+                else onClose();
+              }
+            }}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}
+          >
             <button
               onClick={() => (mobileLyricsExpanded ? setMobileLyricsExpanded(false) : onClose())}
               style={ctrlBtn('#f8fafc')}
-              title="Back"
+              title={t('Back')}
             >
               <ChevronDown size={24} />
             </button>
 
             <div style={{ textAlign: 'center', minWidth: 0, flex: 1, padding: '0 8px' }}>
               <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.09em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
-                {mobileLyricsExpanded ? currentTrack?.title ?? 'Lyrics' : 'Playing from album'}
+                {mobileLyricsExpanded
+                  ? currentTrack?.title ?? (lang === 'ru' ? 'Текст песни' : 'Lyrics')
+                  : lang === 'ru'
+                  ? 'Сейчас играет'
+                  : 'Playing from album'}
               </div>
               <div
                 style={{
@@ -1286,6 +1307,24 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
             /* Spotify Now Playing Main Screen */
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 18 }}>
               <div
+                onTouchStart={(e) => {
+                  const t0 = e.touches[0];
+                  if (t0) mobileTouchStartRef.current = { x: t0.clientX, y: t0.clientY };
+                }}
+                onTouchEnd={(e) => {
+                  const start = mobileTouchStartRef.current;
+                  mobileTouchStartRef.current = null;
+                  const t0 = e.changedTouches[0];
+                  if (!start || !t0) return;
+                  const dx = t0.clientX - start.x;
+                  const dy = t0.clientY - start.y;
+                  if (dy > 72 && Math.abs(dx) < 52) {
+                    onClose();
+                  } else if (Math.abs(dx) > 54 && Math.abs(dy) < 42) {
+                    if (dx < 0) next();
+                    else prev();
+                  }
+                }}
                 style={{
                   width: 'min(82vw, 336px)',
                   aspectRatio: '1 / 1',
@@ -1457,7 +1496,9 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>Lyrics</span>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>
+                        {lang === 'ru' ? 'Текст песни' : 'Lyrics'}
+                      </span>
                       <span
                         style={{
                           display: 'inline-flex',
@@ -1471,7 +1512,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                           borderRadius: 999,
                         }}
                       >
-                        <Maximize2 size={11} /> Expand
+                        <Maximize2 size={11} /> {lang === 'ru' ? 'Открыть' : 'Expand'}
                       </span>
                     </div>
                     <div
@@ -1490,9 +1531,13 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                       }}
                     >
                       {lyricsLoading
-                        ? 'Loading lyrics...'
+                        ? lang === 'ru'
+                          ? 'Загрузка текста...'
+                          : 'Loading lyrics...'
                         : lyrics?.line?.length
                         ? lyrics.line[Math.max(0, activeLineIndex)]?.value || lyrics.line[0]?.value
+                        : lang === 'ru'
+                        ? 'Нажмите, чтобы проверить текст'
                         : 'Tap to check lyrics'}
                     </div>
                   </div>

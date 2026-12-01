@@ -91,6 +91,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const desktop = isDesktopApp();
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolsAnchorRef = useRef<HTMLDivElement | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipedRef = useRef(false);
   const hasActiveTools =
     sleepRemainingSec !== null ||
     sleepTimerEndOfTrack ||
@@ -135,6 +137,25 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         }}
       >
         <footer
+          onTouchStart={(e) => {
+            const touch = e.touches[0];
+            if (!touch) return;
+            swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+            swipedRef.current = false;
+          }}
+          onTouchEnd={(e) => {
+            const start = swipeStartRef.current;
+            swipeStartRef.current = null;
+            const touch = e.changedTouches[0];
+            if (!start || !touch) return;
+            const dx = touch.clientX - start.x;
+            const dy = touch.clientY - start.y;
+            if (Math.abs(dx) > 48 && Math.abs(dy) < 36) {
+              swipedRef.current = true;
+              if (dx < 0) next();
+              else prev();
+            }
+          }}
           style={{
             position: 'relative',
             height: 58,
@@ -153,7 +174,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         >
           {/* Left: Artwork + Title/Artist (tap opens Spotify-style Now Playing) */}
           <div
-            onClick={onOpenFullscreenLyrics}
+            onClick={() => {
+              if (swipedRef.current) {
+                swipedRef.current = false;
+                return;
+              }
+              onOpenFullscreenLyrics();
+            }}
             style={{
               display: 'flex',
               alignItems: 'center',

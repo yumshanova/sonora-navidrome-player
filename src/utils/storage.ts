@@ -28,7 +28,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
       ? 'ru'
       : 'en',
   minimizeToTray: false,
-  transcodeBitRate: 0,
+  transcodeBitRate: -1,
   scrobbleEnabled: true,
   discordRpcEnabled: true,
   dynamicTheme: true,
