@@ -69,6 +69,7 @@ interface FullscreenLyricsProps {
   onClose: () => void;
   onOpenQueue?: () => void;
   onOpenEqualizer?: () => void;
+  onOpenSignalPath?: () => void;
   onAlbumClick: (albumId: string) => void;
   onArtistClick: (artistId: string) => void;
 }
@@ -80,6 +81,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
   onClose,
   onOpenQueue,
   onOpenEqualizer,
+  onOpenSignalPath,
   onAlbumClick,
   onArtistClick,
 }) => {
@@ -1392,7 +1394,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                 borderBottom: '1px solid rgba(255,255,255,0.06)',
               }}
             >
-              <button onClick={onClose} style={ctrlBtn('#ffffff')} title={t('Back')}>
+              <button onClick={onClose} style={ctrlBtn('#ffffff')} title={t('Back')} aria-label={t('Back')}>
                 <ChevronDown size={22} />
               </button>
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -1415,7 +1417,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                   style={{
                     fontSize: 11,
                     fontWeight: 600,
-                    color: '#1ed760',
+                    color: 'var(--accent-bright)',
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
@@ -1428,13 +1430,14 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
               <button
                 onClick={() => toggleStarSong(currentTrack)}
                 title={isStarred ? t('Remove from Liked') : t('Save to Liked')}
+                aria-label={isStarred ? t('Remove from Liked') : t('Save to Liked')}
                 style={{
                   width: 28,
                   height: 28,
                   borderRadius: '50%',
                   border: isStarred ? 'none' : '1.8px solid rgba(255,255,255,0.85)',
-                  background: isStarred ? '#1ed760' : 'transparent',
-                  color: isStarred ? '#07090e' : '#ffffff',
+                  background: isStarred ? 'var(--accent-bright)' : 'transparent',
+                  color: isStarred ? '#090a0d' : '#ffffff',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -1444,7 +1447,12 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
               >
                 {isStarred ? <Check size={16} strokeWidth={2.8} /> : <Plus size={16} strokeWidth={2.4} />}
               </button>
-              <button onClick={togglePlay} style={ctrlBtn('#ffffff')} title={isPlaying ? t('Pause') : t('Play')}>
+              <button
+                onClick={togglePlay}
+                style={ctrlBtn('#ffffff')}
+                title={isPlaying ? t('Pause') : t('Play')}
+                aria-label={isPlaying ? t('Pause') : t('Play')}
+              >
                 {isLoading ? (
                   <Loader2 size={20} className="spin" />
                 ) : isPlaying ? (
@@ -1811,13 +1819,14 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                     <button
                       onClick={() => toggleStarSong(currentTrack)}
                       title={isStarred ? t('Remove from Liked') : t('Save to Liked')}
+                      aria-label={isStarred ? t('Remove from Liked') : t('Save to Liked')}
                       style={{
                         width: 30,
                         height: 30,
                         borderRadius: '50%',
                         border: isStarred ? 'none' : '2px solid rgba(255,255,255,0.85)',
-                        background: isStarred ? '#1ed760' : 'transparent',
-                        color: isStarred ? '#07090e' : '#ffffff',
+                        background: isStarred ? 'var(--accent-bright)' : 'transparent',
+                        color: isStarred ? '#090a0d' : '#ffffff',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -1866,8 +1875,9 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 2px' }}>
                     <button
                       onClick={toggleShuffle}
+                      aria-label={t('Shuffle')}
                       style={{
-                        ...ctrlBtn(shuffle ? '#1ed760' : 'rgba(255,255,255,0.72)'),
+                        ...ctrlBtn(shuffle ? 'var(--accent-bright)' : 'rgba(255,255,255,0.72)'),
                         position: 'relative',
                       }}
                     >
@@ -1880,17 +1890,18 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                             width: 4,
                             height: 4,
                             borderRadius: '50%',
-                            background: '#1ed760',
+                            background: 'var(--accent-bright)',
                           }}
                         />
                       )}
                     </button>
-                    <button onClick={prev} style={ctrlBtn('#ffffff')}>
+                    <button onClick={prev} style={ctrlBtn('#ffffff')} aria-label={t('Previous')}>
                       <SkipBack size={28} fill="currentColor" />
                     </button>
                     <button
                       className="sonora-btn"
                       onClick={togglePlay}
+                      aria-label={isPlaying ? t('Pause') : t('Play')}
                       style={{
                         width: 64,
                         height: 64,
@@ -1902,7 +1913,6 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
                       }}
                     >
                       {isLoading ? (
@@ -1913,13 +1923,14 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                         <Play size={27} fill="currentColor" style={{ marginLeft: 3 }} />
                       )}
                     </button>
-                    <button onClick={next} style={ctrlBtn('#ffffff')}>
+                    <button onClick={next} style={ctrlBtn('#ffffff')} aria-label={t('Next')}>
                       <SkipForward size={28} fill="currentColor" />
                     </button>
                     <button
                       onClick={cycleRepeat}
+                      aria-label={`Repeat: ${repeat}`}
                       style={{
-                        ...ctrlBtn(repeat !== 'off' ? '#1ed760' : 'rgba(255,255,255,0.72)'),
+                        ...ctrlBtn(repeat !== 'off' ? 'var(--accent-bright)' : 'rgba(255,255,255,0.72)'),
                         position: 'relative',
                       }}
                     >
@@ -1932,7 +1943,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                             width: 4,
                             height: 4,
                             borderRadius: '50%',
-                            background: '#1ed760',
+                            background: 'var(--accent-bright)',
                           }}
                         />
                       )}
@@ -1941,30 +1952,38 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
 
                   {/* Spotify Bottom Action Strip */}
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 2px 4px' }}>
-                    <div
+                    <button
+                      type="button"
+                      onClick={() => onOpenSignalPath?.()}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
                         fontSize: 12,
-                        fontWeight: 600,
-                        color: '#1ed760',
+                        fontWeight: 700,
+                        color: 'var(--accent-bright)',
+                        background: 'transparent',
+                        border: 'none',
+                        padding: 0,
+                        cursor: onOpenSignalPath ? 'pointer' : 'default',
                         minWidth: 0,
                       }}
                     >
                       <AudioLines size={15} />
                       <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {qualityBadge || currentTrack.album || 'Navidrome'}
+                        {((currentTrack.bitDepth ?? 0) >= 24 || (currentTrack.samplingRate ?? 0) > 48000) && qualityBadge
+                          ? `Hi-Res · ${qualityBadge}`
+                          : qualityBadge || currentTrack.album || 'Navidrome'}
                       </span>
-                    </div>
+                    </button>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                       {onOpenEqualizer && (
-                        <button onClick={onOpenEqualizer} style={ctrlBtn('rgba(255,255,255,0.85)')} title="Equalizer">
+                        <button onClick={onOpenEqualizer} style={ctrlBtn('rgba(255,255,255,0.85)')} title="Equalizer" aria-label="Equalizer">
                           <Sliders size={18} />
                         </button>
                       )}
                       {onOpenQueue && (
-                        <button onClick={onOpenQueue} style={ctrlBtn('rgba(255,255,255,0.85)')} title="Queue">
+                        <button onClick={onOpenQueue} style={ctrlBtn('rgba(255,255,255,0.85)')} title="Queue" aria-label="Queue">
                           <ListMusic size={19} />
                         </button>
                       )}
@@ -1989,14 +2008,14 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                       <div
                         onClick={() => setMobileLyricsExpanded(true)}
                         style={{
-                          borderRadius: 16,
+                          borderRadius: 12,
                           padding: '18px 18px 20px',
                           background: `linear-gradient(155deg, ${palette.primary} 0%, ${palette.dark} 100%)`,
+                          border: '1px solid var(--accent-border)',
                           cursor: 'pointer',
                           display: 'flex',
                           flexDirection: 'column',
                           gap: 14,
-                          boxShadow: '0 14px 36px rgba(0,0,0,0.42)',
                         }}
                       >
                         <div style={{ fontSize: 14, fontWeight: 700, color: '#ffffff' }}>
@@ -2078,7 +2097,7 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                           background: 'transparent',
                           border: 'none',
                           padding: 0,
-                          color: '#1ed760',
+                          color: 'var(--accent-bright)',
                           fontSize: 13,
                           fontWeight: 700,
                           cursor: 'pointer',
@@ -3025,17 +3044,31 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                     {currentTrack.album ? ` — ${currentTrack.album}` : ''}
                   </div>
                   {qualityBadge && lyricsSettings.showQualityBadge && (
-                    <div
+                    <button
+                      type="button"
+                      onClick={() => onOpenSignalPath?.()}
+                      title={lang === 'ru' ? 'Открыть аудио-тракт (Signal Path)' : 'Inspect Signal Path'}
                       style={{
                         marginTop: 6,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '3px 9px',
+                        borderRadius: 6,
+                        border: '1px solid var(--accent-border)',
+                        background: 'var(--accent-pill)',
                         fontSize: 11,
-                        fontWeight: 600,
+                        fontWeight: 700,
                         color: 'var(--accent-bright)',
                         letterSpacing: '0.04em',
+                        cursor: onOpenSignalPath ? 'pointer' : 'default',
                       }}
                     >
-                      {qualityBadge}
-                    </div>
+                      {((currentTrack.bitDepth ?? 0) >= 24 || (currentTrack.samplingRate ?? 0) > 48000) && (
+                        <span>HI-RES</span>
+                      )}
+                      <span>{qualityBadge}</span>
+                    </button>
                   )}
                 </div>
 

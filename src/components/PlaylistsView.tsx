@@ -7,6 +7,7 @@ import { ruPlural, useI18n } from '../i18n';
 import type { SubsonicPlaylist, SubsonicSong } from '../types/subsonic';
 import { formatDuration } from '../utils/format';
 import { CoverArt } from './CoverArt';
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { TrackList } from './TrackList';
 
 interface PlaylistsViewProps {
@@ -97,7 +98,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
   };
 
   if (loading) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>Loading playlists...</div>;
+    return <LoadingSkeleton variant="list" count={6} />;
   }
 
   if (selectedPlaylistId && detail) {

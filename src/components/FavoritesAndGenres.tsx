@@ -10,6 +10,7 @@ import type {
   SubsonicSong,
 } from '../types/subsonic';
 import { AlbumGrid } from './AlbumGrid';
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { TrackList } from './TrackList';
 
 interface FavoritesViewProps {
@@ -51,7 +52,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
   };
 
   if (loading) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>{t('Loading favorites...')}</div>;
+    return <LoadingSkeleton variant="list" count={8} />;
   }
 
   const tabLabel = (tabKey: 'songs' | 'albums' | 'artists') => {
@@ -213,7 +214,7 @@ export const GenresView: React.FC<GenresViewProps> = ({
   }, [client, selectedGenre]);
 
   if (loading) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>{t('Loading genres...')}</div>;
+    return <LoadingSkeleton variant="grid" count={8} />;
   }
 
   return (

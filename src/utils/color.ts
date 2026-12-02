@@ -15,17 +15,17 @@ export interface AlbumPalette {
 }
 
 export const DEFAULT_PALETTE: AlbumPalette = {
-  primary: 'rgb(99, 102, 241)',
-  dark: 'rgb(79, 70, 229)',
-  bright: 'rgb(165, 180, 252)',
-  border: 'rgba(129, 140, 248, 0.5)',
-  glow: 'rgba(99, 102, 241, 0.5)',
-  softGlow: 'rgba(99, 102, 241, 0.22)',
-  pillBg: 'rgba(99, 102, 241, 0.16)',
-  baseBg: '#07090e',
-  sidebarBg: '#0b0e14',
-  surfaceBg: '#111520',
-  surfaceHover: '#171d2c',
+  primary: 'rgb(212, 148, 58)',
+  dark: 'rgb(179, 120, 37)',
+  bright: 'rgb(234, 184, 106)',
+  border: 'rgba(234, 184, 106, 0.45)',
+  glow: 'rgba(212, 148, 58, 0.32)',
+  softGlow: 'rgba(212, 148, 58, 0.16)',
+  pillBg: 'rgba(212, 148, 58, 0.14)',
+  baseBg: '#090a0d',
+  sidebarBg: '#0d0f13',
+  surfaceBg: '#13161c',
+  surfaceHover: '#1a1e26',
 };
 
 const paletteCache = new Map<string, AlbumPalette>();
@@ -130,9 +130,9 @@ function buildPalette(r: number, g: number, b: number): AlbumPalette {
 
 function sampleImageData(data: Uint8ClampedArray): AlbumPalette {
   let bestScore = -1;
-  let bestR = 99;
-  let bestG = 102;
-  let bestB = 241;
+  let bestR = 212;
+  let bestG = 148;
+  let bestB = 58;
 
   const buckets = new Map<number, { weight: number; r: number; g: number; b: number }>();
 

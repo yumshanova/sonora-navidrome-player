@@ -1,75 +1,75 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
 
 @property --bg-base {
   syntax: '<color>';
   inherits: true;
-  initial-value: #07090e;
+  initial-value: #090a0d;
 }
 
 @property --bg-sidebar {
   syntax: '<color>';
   inherits: true;
-  initial-value: #0b0e14;
+  initial-value: #0d0f13;
 }
 
 @property --bg-surface {
   syntax: '<color>';
   inherits: true;
-  initial-value: #111520;
+  initial-value: #13161c;
 }
 
 @property --bg-surface-hover {
   syntax: '<color>';
   inherits: true;
-  initial-value: #171d2c;
+  initial-value: #1a1e26;
 }
 
 @property --accent {
   syntax: '<color>';
   inherits: true;
-  initial-value: #6366f1;
+  initial-value: #d4943a;
 }
 
 @property --accent-dark {
   syntax: '<color>';
   inherits: true;
-  initial-value: #4f46e5;
+  initial-value: #b37825;
 }
 
 @property --accent-bright {
   syntax: '<color>';
   inherits: true;
-  initial-value: #818cf8;
+  initial-value: #eab86a;
 }
 
 @property --accent-cyan {
   syntax: '<color>';
   inherits: true;
-  initial-value: #22d3ee;
+  initial-value: #eab86a;
 }
 
 @property --accent-glow {
   syntax: '<color>';
   inherits: true;
-  initial-value: rgba(99, 102, 241, 0.5);
+  initial-value: rgba(212, 148, 58, 0.32);
 }
 
 @property --accent-soft {
   syntax: '<color>';
   inherits: true;
-  initial-value: rgba(99, 102, 241, 0.22);
+  initial-value: rgba(212, 148, 58, 0.16);
 }
 
 @property --accent-pill {
   syntax: '<color>';
   inherits: true;
-  initial-value: rgba(99, 102, 241, 0.16);
+  initial-value: rgba(212, 148, 58, 0.14);
 }
 
 @property --accent-border {
   syntax: '<color>';
   inherits: true;
-  initial-value: rgba(129, 140, 248, 0.5);
+  initial-value: rgba(234, 184, 106, 0.45);
 }
 
 .sonora-theme-root {
@@ -119,31 +119,34 @@
 
 :root {
   color-scheme: dark;
-  --bg-base: #07090e;
-  --bg-sidebar: #0b0e14;
-  --bg-surface: #111520;
-  --bg-surface-hover: #171d2c;
-  --bg-elevated: #1b2233;
-  --border-subtle: rgba(255, 255, 255, 0.065);
-  --border-strong: rgba(255, 255, 255, 0.14);
+  --bg-base: #090a0d;
+  --bg-sidebar: #0d0f13;
+  --bg-surface: #13161c;
+  --bg-surface-hover: #1a1e26;
+  --bg-elevated: #212631;
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.15);
   --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --accent: #6366f1;
-  --accent-dark: #4f46e5;
-  --accent-bright: #818cf8;
-  --accent-cyan: #22d3ee;
-  --accent-glow: rgba(99, 102, 241, 0.5);
-  --accent-soft: rgba(99, 102, 241, 0.22);
-  --accent-pill: rgba(99, 102, 241, 0.16);
-  --accent-border: rgba(129, 140, 248, 0.5);
+  --text-secondary: #a1abbc;
+  --text-muted: #8a94a6;
+  --accent: #d4943a;
+  --accent-dark: #b37825;
+  --accent-bright: #eab86a;
+  --accent-cyan: #eab86a;
+  --accent-glow: rgba(212, 148, 58, 0.32);
+  --accent-soft: rgba(212, 148, 58, 0.16);
+  --accent-pill: rgba(212, 148, 58, 0.14);
+  --accent-border: rgba(234, 184, 106, 0.45);
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-pill: 999px;
   --danger: #f43f5e;
   --success: #10b981;
 }
 
 select,
 option {
-  background-color: #111520;
+  background-color: #13161c;
   color: #f1f5f9;
 }
 
@@ -151,6 +154,17 @@ button,
 input,
 select {
   font-family: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role='button']:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
 }
 
 * {
@@ -167,7 +181,7 @@ body,
   overflow: hidden;
   background: var(--bg-base);
   color: var(--text-primary);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
@@ -562,10 +576,10 @@ input[type='range'].sonora-range:hover::-webkit-slider-thumb {
 }
 
 .album-card:hover {
-  transform: translateY(-5px);
+  transform: translateY(-4px);
   background: var(--bg-surface-hover) !important;
   border-color: var(--border-strong) !important;
-  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.42), 0 0 22px var(--accent-soft);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
 }
 
 .album-card:active {

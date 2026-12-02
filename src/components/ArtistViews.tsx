@@ -12,6 +12,7 @@ import type {
   SubsonicSong,
 } from '../types/subsonic';
 import { CoverArt } from './CoverArt';
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { TrackList } from './TrackList';
 
 type DiscographyTab = 'popular' | 'albums' | 'singles' | 'compilations';
@@ -79,7 +80,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ client, onSelectArtist
   }, [artists, filter]);
 
   if (loading) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>{t('Loading artists...')}</div>;
+    return <LoadingSkeleton variant="grid" count={12} />;
   }
 
   return (
@@ -538,7 +539,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
   }, [albums, discographyTab]);
 
   if (loading) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>{lang === 'ru' ? 'Загрузка исполнителя...' : 'Loading artist...'}</div>;
+    return <LoadingSkeleton variant="detail" />;
   }
 
   if (!artist) {

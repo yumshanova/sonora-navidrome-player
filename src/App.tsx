@@ -31,6 +31,7 @@ import { PlaylistModal } from './components/PlaylistModal';
 import { PlaylistsView } from './components/PlaylistsView';
 import { RightDrawer, type DrawerTab } from './components/RightDrawer';
 import { SearchView, SettingsView } from './components/SearchAndSettings';
+import { SignalPathModal } from './components/SignalPathModal';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { isDesktopApp, useIsMobile } from './hooks/useIsMobile';
 import type { AppSettings, PingResult, ServerConfig, SubsonicSong } from './types/subsonic';
@@ -188,6 +189,7 @@ const AppShell: React.FC<AppShellProps> = ({
   );
   const [fullscreenLyrics, setFullscreenLyrics] = useState(false);
   const [equalizerOpen, setEqualizerOpen] = useState(false);
+  const [signalPathOpen, setSignalPathOpen] = useState(false);
   const [miniMode, setMiniMode] = useState(false);
   const [playlistModalSong, setPlaylistModalSong] = useState<SubsonicSong | SubsonicSong[] | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -754,6 +756,7 @@ const AppShell: React.FC<AppShellProps> = ({
         onToggleDrawer={toggleDrawer}
         onOpenFullscreenLyrics={() => setFullscreenLyrics((v) => !v)}
         onToggleEqualizer={() => setEqualizerOpen((v) => !v)}
+        onOpenSignalPath={() => setSignalPathOpen(true)}
         onToggleMiniMode={() => toggleMiniMode(true)}
         onAlbumClick={(id) => navigate({ name: 'album', id })}
         onArtistClick={(id) => navigate({ name: 'artist', id })}
@@ -856,6 +859,17 @@ const AppShell: React.FC<AppShellProps> = ({
       {/* Equalizer Modal */}
       {equalizerOpen && <EqualizerModal onClose={() => setEqualizerOpen(false)} />}
 
+      {/* Hi-Res Signal Path Modal */}
+      {signalPathOpen && currentTrack && (
+        <SignalPathModal
+          track={currentTrack}
+          client={client}
+          settings={settings}
+          onUpdateSettings={onUpdateSettings}
+          onClose={() => setSignalPathOpen(false)}
+        />
+      )}
+
       {/* Fullscreen Lyrics / Mobile Now Playing Overlay */}
       {fullscreenLyrics && (
         <FullscreenLyrics
@@ -868,6 +882,7 @@ const AppShell: React.FC<AppShellProps> = ({
             setActiveDrawer('queue');
           }}
           onOpenEqualizer={() => setEqualizerOpen(true)}
+          onOpenSignalPath={() => setSignalPathOpen(true)}
           onAlbumClick={(id) => navigate({ name: 'album', id })}
           onArtistClick={(id) => navigate({ name: 'artist', id })}
         />

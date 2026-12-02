@@ -25,6 +25,7 @@ interface PersistedData {
     transcodeBitRate: number;
     scrobbleEnabled: boolean;
     discordRpcEnabled?: boolean;
+    exclusiveAudio?: boolean;
     volume: number;
   };
 }
@@ -280,6 +281,11 @@ if (!gotLock) {
       mainWindow.focus();
     }
   });
+
+  const startupConfig = readConfig();
+  if (startupConfig.settings?.exclusiveAudio) {
+    app.commandLine.appendSwitch('enable-exclusive-audio');
+  }
 
   app.whenReady().then(() => {
     nativeTheme.themeSource = 'dark';

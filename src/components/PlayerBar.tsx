@@ -35,6 +35,7 @@ interface PlayerBarProps {
   onToggleDrawer: (tab: DrawerTab) => void;
   onOpenFullscreenLyrics: () => void;
   onToggleEqualizer: () => void;
+  onOpenSignalPath?: () => void;
   onToggleMiniMode?: () => void;
   onAlbumClick: (albumId: string) => void;
   onArtistClick: (artistId: string) => void;
@@ -48,6 +49,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onToggleDrawer,
   onOpenFullscreenLyrics,
   onToggleEqualizer,
+  onOpenSignalPath,
   onToggleMiniMode,
   onAlbumClick,
   onArtistClick,
@@ -367,18 +369,31 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 <div style={{ fontSize: 11, color: '#fb7185', marginTop: 2 }}>{error}</div>
               ) : (
                 qualityBadge && (
-                  <div
+                  <button
+                    type="button"
+                    onClick={() => onOpenSignalPath?.()}
+                    title={lang === 'ru' ? 'Открыть аудио-тракт (Signal Path)' : 'Inspect Signal Path'}
                     style={{
-                      display: 'inline-block',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
                       marginTop: 3,
+                      padding: '1px 7px',
+                      borderRadius: 6,
+                      border: '1px solid var(--accent-border)',
+                      background: 'var(--accent-pill)',
                       fontSize: 10,
-                      fontWeight: 600,
-                      color: 'var(--accent-cyan)',
+                      fontWeight: 700,
+                      color: 'var(--accent-bright)',
                       letterSpacing: '0.04em',
+                      cursor: onOpenSignalPath ? 'pointer' : 'default',
                     }}
                   >
-                    {qualityBadge}
-                  </div>
+                    {((currentTrack.bitDepth ?? 0) >= 24 || (currentTrack.samplingRate ?? 0) > 48000) && (
+                      <span>HI-RES</span>
+                    )}
+                    <span>{qualityBadge}</span>
+                  </button>
                 )
               )}
             </div>
@@ -386,6 +401,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               key={`star-${currentTrack.id}-${isStarred ? 1 : 0}`}
               onClick={() => toggleStarSong(currentTrack)}
               title={isStarred ? t('Remove from Favorites') : t('Favorite')}
+              aria-label={isStarred ? t('Remove from Favorites') : t('Favorite')}
               className={isStarred ? 'heart-pop sonora-btn' : 'sonora-btn'}
               style={{
                 background: 'transparent',
@@ -393,7 +409,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 color: isStarred ? '#f43f5e' : 'var(--text-muted)',
                 cursor: 'pointer',
                 padding: 6,
-                borderRadius: 8,
+                borderRadius: 6,
               }}
             >
               <Heart size={17} fill={isStarred ? 'currentColor' : 'none'} />
@@ -412,7 +428,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             onClick={toggleShuffle}
             title={t('Shuffle')}
-            style={transportIconStyle(shuffle ? 'var(--accent-cyan)' : 'var(--text-muted)')}
+            aria-label={t('Shuffle')}
+            style={transportIconStyle(shuffle ? 'var(--accent-bright)' : 'var(--text-muted)')}
           >
             <Shuffle size={16} />
           </button>
@@ -421,6 +438,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             onClick={prev}
             disabled={!currentTrack}
             title={t('Previous')}
+            aria-label={t('Previous')}
             style={transportIconStyle(currentTrack ? 'var(--text-primary)' : 'var(--text-muted)')}
           >
             <SkipBack size={19} fill="currentColor" />
@@ -431,20 +449,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             onClick={togglePlay}
             disabled={!currentTrack}
             title={isPlaying ? t('Pause') : t('Play')}
+            aria-label={isPlaying ? t('Pause') : t('Play')}
             style={{
               width: 40,
               height: 40,
               borderRadius: '50%',
               border: currentTrack ? '1px solid var(--accent-border)' : '1px solid var(--border-subtle)',
-              background: currentTrack
-                ? 'linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%)'
-                : 'rgba(255, 255, 255, 0.06)',
+              background: currentTrack ? 'var(--accent-dark)' : 'rgba(255, 255, 255, 0.06)',
               color: currentTrack ? '#f8fafc' : 'var(--text-muted)',
               cursor: currentTrack ? 'pointer' : 'not-allowed',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: currentTrack ? '0 4px 18px var(--accent-glow)' : 'none',
             }}
           >
             {isLoading ? (
@@ -460,6 +476,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             onClick={next}
             disabled={!currentTrack}
             title={t('Next')}
+            aria-label={t('Next')}
             style={transportIconStyle(currentTrack ? 'var(--text-primary)' : 'var(--text-muted)')}
           >
             <SkipForward size={19} fill="currentColor" />
@@ -468,7 +485,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             onClick={cycleRepeat}
             title={`Repeat: ${repeat}`}
-            style={transportIconStyle(repeat !== 'off' ? 'var(--accent-cyan)' : 'var(--text-muted)')}
+            aria-label={`Repeat: ${repeat}`}
+            style={transportIconStyle(repeat !== 'off' ? 'var(--accent-bright)' : 'var(--text-muted)')}
           >
             {repeat === 'one' ? <Repeat1 size={17} /> : <Repeat size={16} />}
           </button>
@@ -529,10 +547,11 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         <button
           onClick={() => onToggleDrawer('nowPlaying')}
           title={t('Now Playing View')}
+          aria-label={t('Now Playing View')}
           style={{
             height: 32,
             width: 32,
-            borderRadius: 8,
+            borderRadius: 6,
             border: '1px solid',
             borderColor:
               activeDrawer === 'nowPlaying' ? 'var(--accent-border)' : 'var(--border-subtle)',
@@ -576,10 +595,11 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         <button
           onClick={onOpenFullscreenLyrics}
           title={t('Fullscreen Lyrics (L)')}
+          aria-label={t('Fullscreen Lyrics (L)')}
           style={{
             height: 32,
             width: 32,
-            borderRadius: 8,
+            borderRadius: 6,
             border: '1px solid',
             borderColor: fullscreenLyrics ? 'var(--accent-border)' : 'var(--border-subtle)',
             background: fullscreenLyrics ? 'var(--accent-pill)' : 'transparent',
@@ -597,10 +617,11 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             onClick={onToggleMiniMode}
             title={t('Mini Player Mode')}
+            aria-label={t('Mini Player Mode')}
             style={{
               height: 32,
               width: 32,
-              borderRadius: 8,
+              borderRadius: 6,
               border: '1px solid var(--border-subtle)',
               background: 'transparent',
               color: 'var(--text-secondary)',

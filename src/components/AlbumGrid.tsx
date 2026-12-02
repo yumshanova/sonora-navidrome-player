@@ -17,6 +17,7 @@ import {
 } from '../utils/videoStore';
 import { CoverArt } from './CoverArt';
 import { HlsVideo } from './HlsVideo';
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { TrackList } from './TrackList';
 
 function formatAlbumReleaseDate(date?: SubsonicItemDate, fallbackYear?: number): string | null {
@@ -269,7 +270,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
   };
 
   if (loading) {
-    return <div style={{ padding: 32, color: 'var(--text-muted)' }}>{lang === 'ru' ? 'Загрузка альбома...' : 'Loading album...'}</div>;
+    return <LoadingSkeleton variant="detail" />;
   }
 
   if (!album) {
@@ -475,18 +476,18 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
                 <button
                   className="sonora-btn"
                   onClick={() => playQueue(songs, 0)}
+                  aria-label={t('Play Album')}
                   style={{
                     width: 48,
                     height: 48,
                     borderRadius: '50%',
                     border: 'none',
-                    background: 'var(--accent)',
+                    background: 'var(--accent-dark)',
                     color: '#fff',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     cursor: 'pointer',
-                    boxShadow: '0 6px 20px var(--accent-glow)',
                   }}
                 >
                   <Play size={20} fill="currentColor" style={{ marginLeft: 2 }} />
@@ -594,9 +595,9 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
 const primaryActionBtn: React.CSSProperties = {
   height: 38,
   padding: '0 18px',
-  borderRadius: 10,
+  borderRadius: 12,
   border: '1px solid var(--accent-border)',
-  background: 'linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%)',
+  background: 'var(--accent-dark)',
   color: '#fff',
   fontSize: 13,
   fontWeight: 600,
@@ -609,7 +610,7 @@ const primaryActionBtn: React.CSSProperties = {
 const secondaryActionBtn: React.CSSProperties = {
   height: 38,
   padding: '0 14px',
-  borderRadius: 10,
+  borderRadius: 12,
   border: '1px solid var(--border-strong)',
   background: 'var(--bg-surface)',
   color: 'var(--text-primary)',

@@ -76,8 +76,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
         width: '100%',
         display: 'flex',
         flexDirection: 'column',
-        background:
-          'radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.14), transparent 45%), radial-gradient(circle at 80% 80%, rgba(34, 211, 238, 0.1), transparent 45%), var(--bg-base)',
+        background: 'var(--bg-base)',
       }}
     >
       {/* Frameless drag bar on desktop / safe-area spacer on mobile */}
@@ -132,12 +131,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
           style={{
             width: '100%',
             maxWidth: 440,
-            background: 'rgba(20, 24, 36, 0.88)',
-            backdropFilter: 'blur(20px)',
+            background: 'var(--bg-surface)',
             border: '1px solid var(--border-strong)',
-            borderRadius: 18,
+            borderRadius: 12,
             padding: 32,
-            boxShadow: '0 24px 64px rgba(0, 0, 0, 0.55)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 24 }}>
@@ -150,7 +147,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
                 borderRadius: 12,
                 imageRendering: 'pixelated',
                 border: '1px solid var(--border-strong)',
-                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
                 flexShrink: 0,
                 display: 'block',
               }}
@@ -241,20 +237,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ initialConfig, onConne
               style={{
                 marginTop: 4,
                 height: 44,
-                borderRadius: 10,
+                borderRadius: 12,
                 border: 'none',
-                background: loading
-                  ? 'rgba(99, 102, 241, 0.5)'
-                  : 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
-                color: '#fff',
-                fontWeight: 600,
+                background: loading ? 'var(--accent-soft)' : 'var(--accent)',
+                color: '#090a0d',
+                fontWeight: 700,
                 fontSize: 14,
                 cursor: loading ? 'not-allowed' : 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 8,
-                boxShadow: '0 6px 20px rgba(99, 102, 241, 0.3)',
               }}
             >
               {loading ? (

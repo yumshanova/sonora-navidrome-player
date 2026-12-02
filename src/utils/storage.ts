@@ -34,6 +34,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dynamicTheme: true,
   gapless: true,
   autoplay: true,
+  directAudioBypass: true,
+  exclusiveAudio: false,
   replayGainEnabled: false,
   replayGainMode: 'track',
   playbackRate: 1,

@@ -769,6 +769,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
 
+          <label style={{ ...settingRowStyle, cursor: 'pointer' }}>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 500 }}>
+                {lang === 'ru'
+                  ? 'Pure Direct Audio (обход Web Audio DSP)'
+                  : 'Pure Direct Audio (Bypass Web Audio DSP)'}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                {lang === 'ru'
+                  ? 'При выключенных эквалайзере, ReplayGain и кроссфейде выводит звук напрямую в ОС без программного DSP-микшера'
+                  : 'Streams audio directly to the OS output bypassing Web Audio filters whenever Equalizer, ReplayGain, and Crossfade are off'}
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.directAudioBypass ?? true}
+              onChange={(e) => onUpdateSettings({ directAudioBypass: e.target.checked })}
+              style={{ width: 18, height: 18, accentColor: 'var(--accent)' }}
+            />
+          </label>
+
+          {isDesktopApp() && (
+            <label style={{ ...settingRowStyle, cursor: 'pointer' }}>
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 500 }}>
+                  {lang === 'ru'
+                    ? 'WASAPI Exclusive Mode (Windows, требует перезапуск)'
+                    : 'WASAPI Exclusive Mode (Windows, restart required)'}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  {lang === 'ru'
+                    ? 'Прямой вывод на аудиокарту/ЦАП в обход микшера Windows (блокирует звук других программ во время воспроизведения)'
+                    : 'Exclusive hardware access on Windows bypassing the system mixer (mutes other apps while playing)'}
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.exclusiveAudio ?? false}
+                onChange={(e) => onUpdateSettings({ exclusiveAudio: e.target.checked })}
+                style={{ width: 18, height: 18, accentColor: 'var(--accent)' }}
+              />
+            </label>
+          )}
+
           <div style={settingRowStyle}>
             <div>
               <div style={{ fontSize: 14, fontWeight: 500 }}>{t('Offline Cached Tracks')}</div>

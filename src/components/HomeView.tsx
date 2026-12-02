@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Compass, Download, Flame, Heart, History, Play, RefreshCw, Settings, Shuffle, Sparkles, Tag } from 'lucide-react';
+import { Compass, Download, Flame, Heart, History, Play, Radio, RefreshCw, Settings, Shuffle, Tag } from 'lucide-react';
 import { SubsonicClient } from '../api/subsonic';
 import { usePlayer } from '../context/PlayerContext';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -329,9 +329,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <div
         style={{
           padding: 24,
-          borderRadius: 18,
-          background:
-            'linear-gradient(125deg, var(--accent-soft) 0%, var(--accent-pill) 55%, var(--bg-surface) 100%)',
+          borderRadius: 12,
+          background: 'var(--bg-surface)',
           border: '1px solid var(--border-strong)',
           display: 'flex',
           alignItems: 'center',
@@ -350,11 +349,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               fontWeight: 700,
               textTransform: 'uppercase',
               letterSpacing: '0.08em',
-              color: 'var(--accent-cyan)',
+              color: 'var(--accent-bright)',
               marginBottom: 6,
             }}
           >
-            <Sparkles size={13} /> {lang === 'ru' ? `Подключено к ${client.baseUrl}` : `Connected to ${client.baseUrl}`}
+            <Radio size={13} /> {lang === 'ru' ? `Подключено к ${client.baseUrl}` : `Connected to ${client.baseUrl}`}
           </div>
           <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>
             {lang === 'ru' ? `С возвращением, ${client.username}` : `Welcome back, ${client.username}`}
@@ -372,9 +371,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             style={{
               height: 40,
               padding: '0 18px',
-              borderRadius: 10,
+              borderRadius: 12,
               border: '1px solid var(--accent-border)',
-              background: 'linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%)',
+              background: 'var(--accent-dark)',
               color: '#f8fafc',
               fontSize: 13,
               fontWeight: 600,
@@ -382,7 +381,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
               display: 'flex',
               alignItems: 'center',
               gap: 8,
-              boxShadow: '0 6px 20px var(--accent-glow)',
             }}
           >
             <Shuffle size={15} /> {lang === 'ru' ? 'Случайный микс' : 'Shuffle Radio'}
@@ -390,12 +388,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             onClick={loadHome}
             title={t('Refresh')}
+            aria-label={t('Refresh')}
             style={{
               height: 40,
               width: 40,
-              borderRadius: 10,
+              borderRadius: 12,
               border: '1px solid var(--border-strong)',
-              background: 'rgba(11, 13, 19, 0.5)',
+              background: 'var(--bg-elevated)',
               color: 'var(--text-primary)',
               cursor: 'pointer',
               display: 'flex',

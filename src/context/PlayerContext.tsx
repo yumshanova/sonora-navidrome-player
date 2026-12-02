@@ -29,6 +29,11 @@ interface PlayerContextValue {
   loopB: number | null;
   equalizer: EqualizerSettings;
   analyserNode: AnalyserNode | null;
+  audioEngineInfo: {
+    webAudioActive: boolean;
+    sampleRateHz: number | null;
+    directBypassSetting: boolean;
+  };
   getPlaybackTimeMs: () => number;
   updateEqualizer: (next: EqualizerSettings) => void;
   setPlaybackRate: (rate: number) => void;
@@ -123,6 +128,7 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
   const preampNodeRef = useRef<GainNode | null>(null);
   const filterNodesRef = useRef<BiquadFilterNode[]>([]);
   const [analyserNode, setAnalyserNode] = useState<AnalyserNode | null>(null);
+  const [audioSampleRate, setAudioSampleRate] = useState<number | null>(null);
 
   const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(null);
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
@@ -176,6 +182,7 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
   const equalizer = settings.equalizer ?? DEFAULT_EQUALIZER;
   const gaplessEnabled = settings.gapless ?? true;
   const autoplayEnabled = settings.autoplay ?? true;
+  const directAudioBypass = settings.directAudioBypass ?? true;
   const replayGainEnabled = settings.replayGainEnabled ?? false;
   const replayGainMode = settings.replayGainMode ?? 'track';
   const playbackRate = Math.max(0.5, Math.min(2, settings.playbackRate ?? 1));
@@ -307,68 +314,84 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
     });
   }, []);
 
-  const ensureAudioGraph = useCallback(() => {
-    const deckA = deckARef.current;
-    const deckB = deckBRef.current;
-    if (!deckA || !deckB) return;
-    if (audioCtxRef.current) {
-      if (audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => {});
+  const ensureAudioGraph = useCallback(
+    (force = false) => {
+      const deckA = deckARef.current;
+      const deckB = deckBRef.current;
+      if (!deckA || !deckB) return;
+
+      const needsDsp =
+        force ||
+        !directAudioBypass ||
+        equalizer.enabled ||
+        replayGainEnabled ||
+        crossfadeSeconds > 0;
+
+      if (!needsDsp) {
+        return;
       }
-      return;
-    }
 
-    try {
-      const ctx = new AudioContext();
-      const sourceA = ctx.createMediaElementSource(deckA);
-      const sourceB = ctx.createMediaElementSource(deckB);
-      const gainA = ctx.createGain();
-      const gainB = ctx.createGain();
-      gainA.gain.value = activeDeckRef.current === 'A' ? 1 : 0;
-      gainB.gain.value = activeDeckRef.current === 'B' ? 1 : 0;
-
-      const replayGainNode = ctx.createGain();
-      replayGainNode.gain.value = 1;
-      const preamp = ctx.createGain();
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.78;
-
-      const filters = EQ_BANDS.map((band) => {
-        const filter = ctx.createBiquadFilter();
-        filter.type = band.type;
-        filter.frequency.value = band.freq;
-        filter.Q.value = 1.4;
-        filter.gain.value = 0;
-        return filter;
-      });
-
-      sourceA.connect(gainA);
-      sourceB.connect(gainB);
-      gainA.connect(replayGainNode);
-      gainB.connect(replayGainNode);
-      replayGainNode.connect(preamp);
-
-      let prevNode: AudioNode = preamp;
-      for (const f of filters) {
-        prevNode.connect(f);
-        prevNode = f;
+      if (audioCtxRef.current) {
+        if (audioCtxRef.current.state === 'suspended') {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+        return;
       }
-      prevNode.connect(analyser);
-      analyser.connect(ctx.destination);
 
-      audioCtxRef.current = ctx;
-      gainARef.current = gainA;
-      gainBRef.current = gainB;
-      replayGainNodeRef.current = replayGainNode;
-      preampNodeRef.current = preamp;
-      filterNodesRef.current = filters;
-      setAnalyserNode(analyser);
-      applyEqualizerToNodes(equalizer);
-    } catch {
-      // Fallback gracefully to native audio output if Web Audio is unavailable
-    }
-  }, [applyEqualizerToNodes, equalizer]);
+      try {
+        const ctx = new AudioContext({ latencyHint: 'playback' });
+        const sourceA = ctx.createMediaElementSource(deckA);
+        const sourceB = ctx.createMediaElementSource(deckB);
+        const gainA = ctx.createGain();
+        const gainB = ctx.createGain();
+        gainA.gain.value = activeDeckRef.current === 'A' ? 1 : 0;
+        gainB.gain.value = activeDeckRef.current === 'B' ? 1 : 0;
+
+        const replayGainNode = ctx.createGain();
+        replayGainNode.gain.value = 1;
+        const preamp = ctx.createGain();
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.78;
+
+        const filters = EQ_BANDS.map((band) => {
+          const filter = ctx.createBiquadFilter();
+          filter.type = band.type;
+          filter.frequency.value = band.freq;
+          filter.Q.value = 1.4;
+          filter.gain.value = 0;
+          return filter;
+        });
+
+        sourceA.connect(gainA);
+        sourceB.connect(gainB);
+        gainA.connect(replayGainNode);
+        gainB.connect(replayGainNode);
+        replayGainNode.connect(preamp);
+
+        let prevNode: AudioNode = preamp;
+        for (const f of filters) {
+          prevNode.connect(f);
+          prevNode = f;
+        }
+        prevNode.connect(analyser);
+        analyser.connect(ctx.destination);
+
+        audioCtxRef.current = ctx;
+        gainARef.current = gainA;
+        gainBRef.current = gainB;
+        replayGainNodeRef.current = replayGainNode;
+        preampNodeRef.current = preamp;
+        filterNodesRef.current = filters;
+        setAudioSampleRate(ctx.sampleRate);
+        setAnalyserNode(analyser);
+        applyEqualizerToNodes(equalizer);
+      } catch {
+        // Fallback gracefully to native audio output if Web Audio is unavailable
+      }
+    },
+    [applyEqualizerToNodes, crossfadeSeconds, directAudioBypass, equalizer, replayGainEnabled]
+  );
 
   // Initialize dual HTMLAudioElements (Deck A & Deck B) for gapless/crossfade playback
   useEffect(() => {
@@ -401,11 +424,14 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
 
   useEffect(() => {
     applyEqualizerToNodes(equalizer);
-  }, [equalizer, applyEqualizerToNodes]);
+    if (!directAudioBypass || equalizer.enabled || replayGainEnabled || crossfadeSeconds > 0) {
+      ensureAudioGraph(false);
+    }
+  }, [equalizer, replayGainEnabled, crossfadeSeconds, directAudioBypass, applyEqualizerToNodes, ensureAudioGraph]);
 
   const updateEqualizer = useCallback(
     (nextEq: EqualizerSettings) => {
-      ensureAudioGraph();
+      if (nextEq.enabled) ensureAudioGraph(true);
       applyEqualizerToNodes(nextEq);
       onUpdateSettings({ equalizer: nextEq });
     },
@@ -624,7 +650,7 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       }
 
       clearScheduledTransitionTimers();
-      ensureAudioGraph();
+      ensureAudioGraph(true);
       transitioningRef.current = true;
       setIsTransitioning(true);
 
@@ -1567,6 +1593,11 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       loopB,
       equalizer,
       analyserNode,
+      audioEngineInfo: {
+        webAudioActive: audioSampleRate !== null,
+        sampleRateHz: audioSampleRate,
+        directBypassSetting: directAudioBypass,
+      },
       getPlaybackTimeMs,
       updateEqualizer,
       setPlaybackRate,
@@ -1612,6 +1643,8 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       loopB,
       equalizer,
       analyserNode,
+      audioSampleRate,
+      directAudioBypass,
       getPlaybackTimeMs,
       updateEqualizer,
       setPlaybackRate,

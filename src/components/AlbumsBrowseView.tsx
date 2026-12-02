@@ -4,6 +4,7 @@ import { usePlayer } from '../context/PlayerContext';
 import { useI18n } from '../i18n';
 import type { SubsonicAlbumID3 } from '../types/subsonic';
 import { AlbumGrid } from './AlbumGrid';
+import { LoadingSkeleton } from './LoadingSkeleton';
 
 type AlbumSortType =
   | 'recent'
@@ -113,7 +114,7 @@ export const AlbumsBrowseView: React.FC<AlbumsBrowseViewProps> = ({
       </div>
 
       {loading ? (
-        <div style={{ padding: 32, color: 'var(--text-muted)' }}>{t('Loading albums...')}</div>
+        <LoadingSkeleton variant="grid" count={12} />
       ) : (
         <>
           <AlbumGrid

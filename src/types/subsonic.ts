@@ -217,6 +217,8 @@ export interface AppSettings {
   dynamicTheme: boolean;
   gapless: boolean;
   autoplay: boolean;
+  directAudioBypass?: boolean;
+  exclusiveAudio?: boolean;
   replayGainEnabled: boolean;
   replayGainMode: 'track' | 'album';
   playbackRate: number;
