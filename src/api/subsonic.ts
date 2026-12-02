@@ -233,12 +233,25 @@ export class SubsonicClient {
     const params = this.buildMultiParams(extra);
     const url = `${this.baseUrl}/rest/${endpoint}.view?${params.toString()}`;
 
-    const res = await fetch(url, { method: 'GET' });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: ${res.statusText || 'Request failed'}`);
-    }
+    const controller = new AbortController();
+    const timeoutMs = endpoint === 'ping' ? 8000 : 20000;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-    const data = await res.json();
+    let data: any;
+    try {
+      const res = await fetch(url, { method: 'GET', signal: controller.signal });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${res.statusText || 'Request failed'}`);
+      }
+      data = await res.json();
+    } catch (err) {
+      if (controller.signal.aborted) {
+        throw new Error(`Request timeout (${timeoutMs / 1000}s)`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeoutId);
+    }
     const body = data?.['subsonic-response'];
     if (!body) {
       throw new Error('Invalid Subsonic server response');
