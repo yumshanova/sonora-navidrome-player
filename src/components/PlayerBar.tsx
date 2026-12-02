@@ -328,6 +328,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 alt={currentTrack.title}
                 className="w-full h-full"
                 rounded="8px"
+                client={client}
+                fallbackArtist={currentTrack.artist}
+                fallbackAlbum={currentTrack.album}
+                fallbackTitle={currentTrack.title}
               />
             </div>
             <div style={{ minWidth: 0, flex: 1 }}>

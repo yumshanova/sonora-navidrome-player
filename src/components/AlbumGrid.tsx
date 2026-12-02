@@ -100,6 +100,9 @@ export const AlbumGrid: React.FC<AlbumGridProps> = ({
               alt={album.name}
               className="w-full h-full"
               rounded="10px"
+              client={client}
+              fallbackArtist={album.artist}
+              fallbackAlbum={album.name}
             />
             {onQuickPlayAlbum && (
               <button
@@ -384,6 +387,9 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
               alt={album.name}
               className="w-full h-full"
               rounded="14px"
+              client={client}
+              fallbackArtist={album.artist}
+              fallbackAlbum={album.name}
             />
           )}
         </div>

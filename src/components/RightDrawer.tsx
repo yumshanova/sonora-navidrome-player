@@ -542,6 +542,10 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                     alt={currentTrack.album ?? currentTrack.title}
                     className="w-full h-full"
                     rounded="10px"
+                    client={client}
+                    fallbackArtist={currentTrack.artist}
+                    fallbackAlbum={currentTrack.album}
+                    fallbackTitle={currentTrack.title}
                   />
                 )}
               </div>
@@ -1031,6 +1035,9 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                             alt={alb.name}
                             className="w-full h-full"
                             rounded="8px"
+                            client={client}
+                            fallbackArtist={alb.artist || currentTrack.artist}
+                            fallbackAlbum={alb.name}
                           />
                           <button
                             type="button"
@@ -1200,6 +1207,10 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                         alt={nextTrack.title}
                         className="w-full h-full"
                         rounded="6px"
+                        client={client}
+                        fallbackArtist={nextTrack.artist}
+                        fallbackAlbum={nextTrack.album}
+                        fallbackTitle={nextTrack.title}
                       />
                     </div>
                     <div style={{ minWidth: 0, flex: 1 }}>
@@ -1320,6 +1331,10 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                       alt={song.title}
                       className="w-full h-full"
                       rounded="6px"
+                      client={client}
+                      fallbackArtist={song.artist}
+                      fallbackAlbum={song.album}
+                      fallbackTitle={song.title}
                     />
                   </div>
                   <div

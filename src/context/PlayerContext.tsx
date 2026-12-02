@@ -4,6 +4,7 @@ import { fetchRecommendedTracks } from '../api/recommendations';
 import { SubsonicClient } from '../api/subsonic';
 import { DEFAULT_EQUALIZER, EQ_BANDS } from '../audio/equalizer';
 import type { AppSettings, EqualizerSettings, SubsonicSong } from '../types/subsonic';
+import { useFallbackCover } from '../utils/fallbackCover';
 import { getOfflineAudioObjectUrl } from '../utils/offlineCache';
 
 export type RepeatMode = 'off' | 'all' | 'one';
@@ -194,6 +195,13 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
   mutedRef.current = muted;
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+  const fallbackCoverUrl = useFallbackCover(
+    client,
+    Boolean(currentTrack && !currentTrack.coverArt),
+    currentTrack?.artist,
+    currentTrack?.album,
+    currentTrack?.title
+  );
 
   const getDeckAudio = useCallback((deck: DeckId) => {
     return deck === 'A' ? deckARef.current : deckBRef.current;
@@ -1217,7 +1225,7 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       return;
     }
 
-    const coverUrl = client.getCoverArtUrl(currentTrack.coverArt, 512);
+    const coverUrl = client.getCoverArtUrl(currentTrack.coverArt, 512) ?? fallbackCoverUrl;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: currentTrack.title,
       artist: currentTrack.artist ?? 'Unknown Artist',
@@ -1225,7 +1233,7 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       artwork: coverUrl ? [{ src: coverUrl, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-  }, [currentTrack, client, isPlaying]);
+  }, [currentTrack, client, isPlaying, fallbackCoverUrl]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
@@ -1279,7 +1287,7 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
       if (!currentTrack || !client) {
         androidBridge.clearMediaState();
       } else {
-        const coverUrl = client.getCoverArtUrl(currentTrack.coverArt, 512) ?? '';
+        const coverUrl = client.getCoverArtUrl(currentTrack.coverArt, 512) ?? fallbackCoverUrl ?? '';
         androidBridge.updateMediaState(
           currentTrack.title,
           currentTrack.artist ?? 'Unknown Artist',
@@ -1311,6 +1319,7 @@ export const PlayerProvider: React.FC<PlayerProviderProps> = ({
     currentTrack?.album,
     currentTrack?.coverArt,
     currentTrack?.duration,
+    fallbackCoverUrl,
     duration,
     isPlaying,
     playbackRate,

@@ -60,6 +60,7 @@ import {
 import type { FullscreenLyricsSettings, LyricsWord, SubsonicAlbumID3, SubsonicArtistInfo } from '../types/subsonic';
 import { CoverArt } from './CoverArt';
 import { HlsVideo } from './HlsVideo';
+import { useFallbackCover } from '../utils/fallbackCover';
 
 interface FullscreenLyricsProps {
   client: SubsonicClient;
@@ -639,13 +640,20 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
     }, 3500);
   };
 
+  const fallbackCoverUrl = useFallbackCover(
+    client,
+    Boolean(currentTrack && !currentTrack.coverArt),
+    currentTrack?.artist,
+    currentTrack?.album,
+    currentTrack?.title
+  );
   const coverUrlLarge = useMemo(
-    () => (currentTrack?.coverArt ? client.getCoverArtUrl(currentTrack.coverArt, 700) : undefined),
-    [client, currentTrack?.coverArt]
+    () => (currentTrack?.coverArt ? client.getCoverArtUrl(currentTrack.coverArt, 700) : fallbackCoverUrl),
+    [client, currentTrack?.coverArt, fallbackCoverUrl]
   );
   const backdropCoverUrl = useMemo(
-    () => (currentTrack?.coverArt ? client.getCoverArtUrl(currentTrack.coverArt, 128) : undefined),
-    [client, currentTrack?.coverArt]
+    () => (currentTrack?.coverArt ? client.getCoverArtUrl(currentTrack.coverArt, 128) : fallbackCoverUrl),
+    [client, currentTrack?.coverArt, fallbackCoverUrl]
   );
   const palette = useAlbumColor(coverUrlLarge);
   const [prevBackdropUrl, setPrevBackdropUrl] = useState<string | undefined>(undefined);
@@ -1711,6 +1719,10 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                     alt={currentTrack?.title ?? 'No track'}
                     className="w-full h-full"
                     rounded="10px"
+                    client={client}
+                    fallbackArtist={currentTrack?.artist}
+                    fallbackAlbum={currentTrack?.album}
+                    fallbackTitle={currentTrack?.title}
                   />
                 )}
               </div>
@@ -2190,6 +2202,9 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                               alt={alb.name}
                               className="w-[118px] h-[118px]"
                               rounded="10px"
+                              client={client}
+                              fallbackArtist={alb.artist || currentTrack.artist}
+                              fallbackAlbum={alb.name}
                             />
                             <div
                               style={{
@@ -2933,6 +2948,10 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                   alt={currentTrack?.title ?? 'No track'}
                   className="w-full h-full"
                   rounded="18px"
+                  client={client}
+                  fallbackArtist={currentTrack?.artist}
+                  fallbackAlbum={currentTrack?.album}
+                  fallbackTitle={currentTrack?.title}
                 />
               )}
             </div>
@@ -2957,6 +2976,10 @@ export const FullscreenLyrics: React.FC<FullscreenLyricsProps> = ({
                       alt={currentTrack.title}
                       className="w-full h-full"
                       rounded="12px"
+                      client={client}
+                      fallbackArtist={currentTrack.artist}
+                      fallbackAlbum={currentTrack.album}
+                      fallbackTitle={currentTrack.title}
                     />
                   </div>
                 )}

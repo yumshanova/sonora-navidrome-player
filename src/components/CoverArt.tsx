@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Disc3 } from 'lucide-react';
+import type { SubsonicClient } from '../api/subsonic';
+import { useFallbackCover } from '../utils/fallbackCover';
 
 interface CoverArtProps {
   src?: string;
@@ -7,6 +9,10 @@ interface CoverArtProps {
   size?: number;
   className?: string;
   rounded?: string;
+  client?: SubsonicClient | null;
+  fallbackArtist?: string;
+  fallbackAlbum?: string;
+  fallbackTitle?: string;
 }
 
 export const CoverArt: React.FC<CoverArtProps> = ({
@@ -14,22 +20,42 @@ export const CoverArt: React.FC<CoverArtProps> = ({
   alt,
   className = '',
   rounded = '8px',
+  client,
+  fallbackArtist,
+  fallbackAlbum,
+  fallbackTitle,
 }) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [failed, setFailed] = useState(false);
+  const [fallbackFailed, setFallbackFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
+
+  const needsFallback = (!src || failed) && Boolean(fallbackAlbum || fallbackTitle);
+  const fallbackSrc = useFallbackCover(client, needsFallback, fallbackArtist, fallbackAlbum, fallbackTitle);
+  const effectiveSrc = !src || failed ? (fallbackFailed ? undefined : fallbackSrc) : src;
 
   useEffect(() => {
     setFailed(false);
+    setFallbackFailed(false);
     const el = imgRef.current;
     if (el && el.complete && el.naturalWidth > 0) {
       setLoaded(true);
     } else {
       setLoaded(false);
     }
-  }, [src]);
+  }, [src, fallbackArtist, fallbackAlbum, fallbackTitle]);
 
-  if (!src || failed) {
+  useEffect(() => {
+    if (!effectiveSrc) return;
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
+  }, [effectiveSrc]);
+
+  if (!effectiveSrc) {
     return (
       <div
         className={className}
@@ -53,12 +79,18 @@ export const CoverArt: React.FC<CoverArtProps> = ({
   return (
     <img
       ref={imgRef}
-      src={src}
+      src={effectiveSrc}
       alt={alt}
       loading="lazy"
       decoding="async"
       onLoad={() => setLoaded(true)}
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (src && !failed && effectiveSrc === src) {
+          setFailed(true);
+        } else {
+          setFallbackFailed(true);
+        }
+      }}
       className={`${className} ${loaded ? 'cover-fade-in' : ''}`.trim()}
       style={{
         borderRadius: rounded,

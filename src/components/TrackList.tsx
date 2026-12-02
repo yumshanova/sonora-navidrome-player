@@ -424,6 +424,10 @@ export const TrackList: React.FC<TrackListProps> = ({
                     alt={song.title}
                     className="w-full h-full"
                     rounded="6px"
+                    client={client}
+                    fallbackArtist={song.artist}
+                    fallbackAlbum={song.album}
+                    fallbackTitle={song.title}
                   />
                 </div>
               )}

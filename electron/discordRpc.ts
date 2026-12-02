@@ -95,30 +95,85 @@ async function tryItunesArt(artist?: string, album?: string, title?: string): Pr
   if (artist && album) queries.push({ term: `${artist} ${album}`, entity: 'album', targetTitle: album });
   if (artist && title) queries.push({ term: `${artist} ${title}`, entity: 'song', targetTitle: title });
 
+  const countries = ['ru', ''];
+  for (const country of countries) {
+    for (const q of queries) {
+      try {
+        const countryParam = country ? `&country=${country}` : '';
+        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q.term)}&entity=${q.entity}${countryParam}&limit=8`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+        if (!res.ok) continue;
+        const json = (await res.json()) as {
+          results?: Array<{
+            artistName?: string;
+            collectionName?: string;
+            trackName?: string;
+            artworkUrl100?: string;
+          }>;
+        };
+        const results = json.results ?? [];
+        if (results.length === 0) continue;
+
+        const matched = results.find((r) => {
+          if (!artistMatches(r.artistName, artist)) return false;
+          const candTitle = q.entity === 'album' ? r.collectionName : r.trackName;
+          return titleMatches(candTitle, q.targetTitle);
+        });
+        const rawArt = matched?.artworkUrl100;
+        if (rawArt) {
+          return rawArt.replace(/100x100bb\.(jpg|png)$/i, '512x512bb.$1');
+        }
+      } catch {
+        // Try next query
+      }
+    }
+  }
+  return undefined;
+}
+
+async function tryBandcampArt(artist?: string, album?: string, title?: string): Promise<string | undefined> {
+  const queries: Array<{ term: string; filter: 'a' | 't'; targetTitle: string }> = [];
+  if (album) queries.push({ term: [artist, album].filter(Boolean).join(' '), filter: 'a', targetTitle: album });
+  if (title) queries.push({ term: [artist, title].filter(Boolean).join(' '), filter: 't', targetTitle: title });
+  if (artist && album) queries.push({ term: album, filter: 'a', targetTitle: album });
+
   for (const q of queries) {
     try {
-      const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q.term)}&entity=${q.entity}&limit=8`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-      if (!res.ok) continue;
-      const json = (await res.json()) as {
-        results?: Array<{
-          artistName?: string;
-          collectionName?: string;
-          trackName?: string;
-          artworkUrl100?: string;
-        }>;
-      };
-      const results = json.results ?? [];
-      if (results.length === 0) continue;
-
-      const matched = results.find((r) => {
-        if (!artistMatches(r.artistName, artist)) return false;
-        const candTitle = q.entity === 'album' ? r.collectionName : r.trackName;
-        return titleMatches(candTitle, q.targetTitle);
+      const res = await fetch('https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          search_text: q.term,
+          search_filter: q.filter,
+          full_page: false,
+          fan_id: null,
+        }),
+        signal: AbortSignal.timeout(4000),
       });
-      const rawArt = matched?.artworkUrl100;
-      if (rawArt) {
-        return rawArt.replace(/100x100bb\.(jpg|png)$/i, '512x512bb.$1');
+      if (!res.ok) continue;
+
+      const data = (await res.json()) as {
+        auto?: {
+          results?: Array<{
+            type?: string;
+            name?: string;
+            band_name?: string;
+            album_name?: string;
+            art_id?: number | null;
+          }>;
+        };
+      };
+
+      const matched = (data.auto?.results ?? []).find((item) => {
+        if (!item.art_id) return false;
+        if (artist && !artistMatches(item.band_name, artist)) return false;
+        return titleMatches(item.name, q.targetTitle) || (album ? titleMatches(item.album_name, album) : false);
+      });
+
+      if (matched?.art_id) {
+        const imgUrl = `https://f4.bcbits.com/img/a${String(matched.art_id).padStart(10, '0')}_10.jpg`;
+        const head = await fetch(imgUrl, { method: 'HEAD', signal: AbortSignal.timeout(3500) }).catch(() => null);
+        if (head?.ok) return imgUrl;
       }
     } catch {
       // Try next query
@@ -291,6 +346,7 @@ async function lookupPublicAlbumArt(artist?: string, album?: string, title?: str
   const art =
     (await tryItunesArt(artist, album, title)) ??
     (await tryYandexMusicArt(artist, album, title)) ??
+    (await tryBandcampArt(artist, album, title)) ??
     (await tryMusicBrainzArt(artist, album, title)) ??
     null;
 

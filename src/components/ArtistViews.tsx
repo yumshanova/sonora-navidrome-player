@@ -935,6 +935,9 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
                         alt={album.name}
                         className="w-full h-full"
                         rounded="6px"
+                        client={client}
+                        fallbackArtist={album.artist || artist.name}
+                        fallbackAlbum={album.name}
                       />
                       <button
                         type="button"
